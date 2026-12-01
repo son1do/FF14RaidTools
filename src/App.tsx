@@ -39,6 +39,8 @@ import {
 } from './lib/defaults';
 import { fileToCompactDataUrl } from './lib/markers';
 import {
+  AlignKind,
+  alignSelectedObjects,
   buildPresetObjects,
   FormationPresetId,
   scaleRolesFromCenter,
@@ -84,7 +86,7 @@ export const App: React.FC = () => {
   const [activeSlideId, setActiveSlideId] = useState<string>(
     () => project.folders[0].slides[0].id
   );
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeTool, setActiveTool] = useState<EditorTool>('select');
   const [lineToolStyle, setLineToolStyle] = useState<'arrow' | 'line' | 'tether'>('arrow');
   const [penColor, setPenColor] = useState<string>('#facc15');
@@ -128,8 +130,10 @@ export const App: React.FC = () => {
     project.folders.find((f) => f.id === activeFolderId) ?? project.folders[0];
   const activeSlide =
     activeFolder.slides.find((s) => s.id === activeSlideId) ?? activeFolder.slides[0];
-  const selectedObject =
-    activeSlide?.objects.find((o) => o.id === selectedId) ?? null;
+  const selectedObjects = activeSlide
+    ? activeSlide.objects.filter((o) => selectedIds.includes(o.id))
+    : [];
+  const selectedObject = selectedObjects.length === 1 ? selectedObjects[0] : null;
 
   // Connect to sync layer (Supabase or local BroadcastChannel)
   useEffect(() => {
@@ -263,7 +267,7 @@ export const App: React.FC = () => {
       if (!target) return;
       setActiveFolderId(target.id);
       setActiveSlideId(target.slides[0]?.id ?? '');
-      setSelectedId(null);
+      setSelectedIds([]);
     },
     [project.folders]
   );
@@ -277,7 +281,7 @@ export const App: React.FC = () => {
       }));
       setActiveFolderId(folder.id);
       setActiveSlideId(folder.slides[0].id);
-      setSelectedId(null);
+      setSelectedIds([]);
       showToast(`フォルダ「${folder.name}」を作成しました`);
     },
     [commitProject, showToast]
@@ -314,7 +318,7 @@ export const App: React.FC = () => {
       }));
       setActiveFolderId(copy.id);
       setActiveSlideId(copy.slides[0].id);
-      setSelectedId(null);
+      setSelectedIds([]);
       showToast(`フォルダを複製しました`);
     },
     [project.folders, commitProject, showToast]
@@ -331,7 +335,7 @@ export const App: React.FC = () => {
       if (activeFolderId === folderId && remaining[0]) {
         setActiveFolderId(remaining[0].id);
         setActiveSlideId(remaining[0].slides[0]?.id ?? '');
-        setSelectedId(null);
+        setSelectedIds([]);
       }
       showToast('フォルダを削除しました');
     },
@@ -350,7 +354,7 @@ export const App: React.FC = () => {
           }));
           setActiveFolderId(importedFolder.id);
           setActiveSlideId(importedFolder.slides[0].id);
-          setSelectedId(null);
+          setSelectedIds([]);
           showToast(`フォルダ「${importedFolder.name}」を追加しました`);
         } catch (err) {
           showToast(err instanceof Error ? err.message : 'フォルダの読み込みに失敗しました');
@@ -370,7 +374,7 @@ export const App: React.FC = () => {
           s.id === activeSlide.id ? { ...s, objects: [...s.objects, obj] } : s
         ),
       }));
-      setSelectedId(obj.id);
+      setSelectedIds([obj.id]);
     },
     [activeSlide?.id, updateActiveFolder]
   );
@@ -397,29 +401,96 @@ export const App: React.FC = () => {
     [activeSlide?.id, updateActiveFolder]
   );
 
-  const handleDuplicateObject = useCallback(
-    (id: string) => {
-      const target = activeSlide?.objects.find((o) => o.id === id);
-      if (!target) return;
-      const cloned: BoardObject =
-        target.type === 'arrow'
-          ? {
-              ...target,
-              id: uid('obj'),
-              x: target.x + 24,
-              y: target.y + 24,
-              endX: target.endX + 24,
-              endY: target.endY + 24,
-            }
-          : {
-              ...target,
-              id: uid('obj'),
-              x: target.x + 24,
-              y: target.y + 24,
-            };
-      handleAddObject(cloned);
+  const handleBatchUpdateObjects = useCallback(
+    (updates: { id: string; patch: Partial<BoardObject> }[], commit = true) => {
+      const map = new Map(updates.map((u) => [u.id, u.patch]));
+      updateActiveFolder(
+        (folder) => ({
+          ...folder,
+          slides: folder.slides.map((s) =>
+            s.id === activeSlide.id
+              ? {
+                  ...s,
+                  objects: s.objects.map((o) => {
+                    const p = map.get(o.id);
+                    return p ? ({ ...o, ...p } as BoardObject) : o;
+                  }),
+                }
+              : s
+          ),
+        }),
+        commit
+      );
     },
-    [activeSlide?.objects, handleAddObject]
+    [activeSlide?.id, updateActiveFolder]
+  );
+
+  const handleDuplicateSelected = useCallback(() => {
+    const targets = activeSlide?.objects.filter((o) => selectedIds.includes(o.id)) ?? [];
+    if (targets.length === 0) return;
+    const clonedList: BoardObject[] = targets.map((target) =>
+      target.type === 'arrow'
+        ? {
+            ...target,
+            id: uid('obj'),
+            x: target.x + 24,
+            y: target.y + 24,
+            endX: target.endX + 24,
+            endY: target.endY + 24,
+          }
+        : {
+            ...target,
+            id: uid('obj'),
+            x: target.x + 24,
+            y: target.y + 24,
+          }
+    );
+    updateActiveFolder((folder) => ({
+      ...folder,
+      slides: folder.slides.map((s) =>
+        s.id === activeSlide.id ? { ...s, objects: [...s.objects, ...clonedList] } : s
+      ),
+    }));
+    setSelectedIds(clonedList.map((c) => c.id));
+  }, [activeSlide?.id, activeSlide?.objects, selectedIds, updateActiveFolder]);
+
+  const handleToggleLockSelected = useCallback(() => {
+    const targets = activeSlide?.objects.filter((o) => selectedIds.includes(o.id)) ?? [];
+    if (targets.length === 0) return;
+    const shouldUnlock = targets.every((t) => Boolean(t.locked));
+    handleBatchUpdateObjects(
+      targets.map((t) => ({ id: t.id, patch: { locked: !shouldUnlock } })),
+      true
+    );
+  }, [activeSlide?.objects, handleBatchUpdateObjects, selectedIds]);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const delSet = new Set(selectedIds);
+    updateActiveFolder((folder) => ({
+      ...folder,
+      slides: folder.slides.map((s) =>
+        s.id === activeSlide.id
+          ? { ...s, objects: s.objects.filter((o) => !delSet.has(o.id)) }
+          : s
+      ),
+    }));
+    setSelectedIds([]);
+  }, [activeSlide?.id, selectedIds, updateActiveFolder]);
+
+  const handleAlignSelected = useCallback(
+    (kind: AlignKind) => {
+      if (selectedIds.length < 2) return;
+      updateActiveFolder((folder) => ({
+        ...folder,
+        slides: folder.slides.map((s) =>
+          s.id === activeSlide.id
+            ? { ...s, objects: alignSelectedObjects(s.objects, selectedIds, kind) }
+            : s
+        ),
+      }));
+    },
+    [activeSlide?.id, selectedIds, updateActiveFolder]
   );
 
   const handleDeleteObject = useCallback(
@@ -432,7 +503,7 @@ export const App: React.FC = () => {
             : s
         ),
       }));
-      setSelectedId((curr) => (curr === id ? null : curr));
+      setSelectedIds((curr) => curr.filter((x) => x !== id));
     },
     [activeSlide?.id, updateActiveFolder]
   );
@@ -479,7 +550,7 @@ export const App: React.FC = () => {
               : f
           ),
         }));
-        setSelectedId(imgObj.id);
+        setSelectedIds([imgObj.id]);
         setActiveTool('select');
         showToast(`画像「${name}」を配置しました`);
       } catch {
@@ -552,7 +623,7 @@ export const App: React.FC = () => {
           return { ...folder, slides: nextSlides };
         });
         setActiveSlideId(newSlide.id);
-        setSelectedId(null);
+        setSelectedIds([]);
         showToast(`「${newSlide.title}」を複製生成しました`);
       } else {
         updateActiveFolder((folder) => ({
@@ -586,7 +657,7 @@ export const App: React.FC = () => {
       slides: [...folder.slides, newSlide],
     }));
     setActiveSlideId(newSlide.id);
-    setSelectedId(null);
+    setSelectedIds([]);
   };
 
   const handleDuplicateSlide = (slideId: string) => {
@@ -605,7 +676,7 @@ export const App: React.FC = () => {
       return { ...folder, slides: nextSlides };
     });
     setActiveSlideId(copy.id);
-    setSelectedId(null);
+    setSelectedIds([]);
   };
 
   const handleDeleteSlide = (slideId: string) => {
@@ -620,7 +691,7 @@ export const App: React.FC = () => {
       const nextSlide = remaining[Math.max(0, idx - 1)] ?? remaining[0];
       if (nextSlide) setActiveSlideId(nextSlide.id);
     }
-    setSelectedId(null);
+    setSelectedIds([]);
   };
 
   const handleMoveSlide = (slideId: string, dir: -1 | 1) => {
@@ -682,16 +753,24 @@ export const App: React.FC = () => {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedId) {
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
         e.preventDefault();
-        handleDuplicateObject(selectedId);
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+        const visibleIds = (activeSlide?.objects ?? [])
+          .filter((o) => !o.hidden)
+          .map((o) => o.id);
+        setSelectedIds(visibleIds);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedIds.length > 0) {
         e.preventDefault();
-        handleDeleteObject(selectedId);
+        handleDuplicateSelected();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0) {
+        e.preventDefault();
+        handleDeleteSelected();
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const lower = e.key.toLowerCase();
-        if (lower === 'v' || e.key === 'Escape') setActiveTool('select');
-        else if (lower === 'l') setActiveTool('line');
+        if (lower === 'v' || e.key === 'Escape') {
+          setActiveTool('select');
+          if (e.key === 'Escape') setSelectedIds([]);
+        } else if (lower === 'l') setActiveTool('line');
         else if (lower === 'p') setActiveTool('pen');
         else if (lower === 'k') setActiveTool('laser');
         else if (lower === 't') setActiveTool('text');
@@ -699,7 +778,15 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleDeleteObject, handleDuplicateObject, handleRedo, handleUndo, selectedId]);
+  }, [
+    activeSlide?.objects,
+    handleDeleteSelected,
+    handleDuplicateSelected,
+    handleRedo,
+    handleUndo,
+    isReadOnly,
+    selectedIds.length,
+  ]);
 
   // Export & Import
   const handleCopyImage = async () => {
@@ -741,7 +828,7 @@ export const App: React.FC = () => {
         commitProject(() => imported);
         setActiveFolderId(imported.folders[0].id);
         setActiveSlideId(imported.folders[0].slides[0].id);
-        setSelectedId(null);
+        setSelectedIds([]);
         showToast('プロジェクトをインポートしました');
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'インポートに失敗しました');
@@ -968,7 +1055,7 @@ export const App: React.FC = () => {
           lineToolStyle={lineToolStyle}
           penColor={penColor}
           penWidth={penWidth}
-          selectedObject={selectedObject}
+          selectedObjects={selectedObjects}
           canUndo={historyPast.length > 0}
           canRedo={historyFuture.length > 0}
           snapToGrid={snapToGrid}
@@ -982,12 +1069,9 @@ export const App: React.FC = () => {
             setActiveTool('select');
           }}
           onQuickUploadImage={handleQuickUploadImage}
-          onDuplicateSelected={() => selectedId && handleDuplicateObject(selectedId)}
-          onToggleLockSelected={() =>
-            selectedObject &&
-            handleUpdateObject(selectedObject.id, { locked: !selectedObject.locked }, true)
-          }
-          onDeleteSelected={() => selectedId && handleDeleteObject(selectedId)}
+          onDuplicateSelected={handleDuplicateSelected}
+          onToggleLockSelected={handleToggleLockSelected}
+          onDeleteSelected={handleDeleteSelected}
           onTransformSlide={handleTransformSlide}
           onUndo={handleUndo}
           onRedo={handleRedo}
@@ -1007,7 +1091,7 @@ export const App: React.FC = () => {
         onOpenFolderModal={() => setIsFolderModalOpen(true)}
         onSelectSlide={(id) => {
           setActiveSlideId(id);
-          setSelectedId(null);
+          setSelectedIds([]);
         }}
         onAddSlide={handleAddSlide}
         onDuplicateSlide={handleDuplicateSlide}
@@ -1043,7 +1127,7 @@ export const App: React.FC = () => {
               contentCategory={activeFolder.category}
               phaseTitle={activeSlide.title}
               objects={activeSlide.objects}
-              selectedId={isReadOnly ? null : selectedId}
+              selectedIds={isReadOnly ? [] : selectedIds}
               snapToGrid={snapToGrid}
               zoom={zoom}
               readOnly={isReadOnly}
@@ -1055,13 +1139,14 @@ export const App: React.FC = () => {
               nowMs={nowMs}
               peers={peers}
               activeSlideId={activeSlide.id}
-              onSelect={setSelectedId}
+              onSelectIds={setSelectedIds}
               onCreateObject={(obj, switchToSelect) => {
                 handleAddObject(obj);
                 if (switchToSelect) setActiveTool('select');
               }}
               onEmitLaser={handleEmitLaser}
               onUpdateObject={handleUpdateObject}
+              onBatchUpdateObjects={handleBatchUpdateObjects}
               onCursorMove={(c) => syncClientRef.current?.broadcastCursor(c)}
             />
           )}
@@ -1076,12 +1161,15 @@ export const App: React.FC = () => {
         {!isReadOnly && (
           <InspectorPanel
             objects={activeSlide?.objects ?? []}
-            selectedId={selectedId}
+            selectedIds={selectedIds}
             selectedObject={selectedObject}
             arena={activeFolder.arena}
-            onSelect={setSelectedId}
+            onSelectIds={setSelectedIds}
             onUpdateObject={handleUpdateObject}
-            onDuplicateObject={handleDuplicateObject}
+            onDuplicateSelected={handleDuplicateSelected}
+            onToggleLockSelected={handleToggleLockSelected}
+            onDeleteSelected={handleDeleteSelected}
+            onAlignSelected={handleAlignSelected}
             onDeleteObject={handleDeleteObject}
             onUpdateArena={handleUpdateArena}
           />

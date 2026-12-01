@@ -41,7 +41,7 @@ interface TopToolbarProps {
   lineToolStyle: 'arrow' | 'line' | 'tether';
   penColor: string;
   penWidth: number;
-  selectedObject: BoardObject | null;
+  selectedObjects: BoardObject[];
   canUndo: boolean;
   canRedo: boolean;
   snapToGrid: boolean;
@@ -73,7 +73,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   lineToolStyle,
   penColor,
   penWidth,
-  selectedObject,
+  selectedObjects,
   canUndo,
   canRedo,
   snapToGrid,
@@ -113,8 +113,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
-  const hasSelection = Boolean(selectedObject);
-  const isLocked = Boolean(selectedObject?.locked);
+  const hasSelection = selectedObjects.length > 0;
+  const isLocked = hasSelection && selectedObjects.every((o) => Boolean(o.locked));
 
   const toolBtn = (active: boolean) =>
     `flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${

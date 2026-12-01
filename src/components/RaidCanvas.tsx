@@ -23,7 +23,7 @@ interface RaidCanvasProps {
   contentCategory: ContentCategory;
   phaseTitle: string;
   objects: BoardObject[];
-  selectedId: string | null;
+  selectedIds: string[];
   snapToGrid: boolean;
   zoom: number;
   readOnly?: boolean;
@@ -35,23 +35,38 @@ interface RaidCanvasProps {
   nowMs: number;
   peers: PeerPresence[];
   activeSlideId: string;
-  onSelect: (id: string | null) => void;
+  onSelectIds: (ids: string[]) => void;
   onCreateObject: (obj: BoardObject, switchToSelect?: boolean) => void;
   onEmitLaser: (strokeId: string, points: PenPoint[]) => void;
   onUpdateObject: (id: string, patch: Partial<BoardObject>, commit?: boolean) => void;
+  onBatchUpdateObjects: (
+    updates: { id: string; patch: Partial<BoardObject> }[],
+    commit?: boolean
+  ) => void;
   onCursorMove: (cursor?: { x: number; y: number }) => void;
 }
 
 type DragState =
   | {
-      kind: 'move';
-      id: string;
+      kind: 'move_group';
       startMouseX: number;
       startMouseY: number;
-      origX: number;
-      origY: number;
-      origEndX?: number;
-      origEndY?: number;
+      items: {
+        id: string;
+        origX: number;
+        origY: number;
+        origEndX?: number;
+        origEndY?: number;
+      }[];
+    }
+  | {
+      kind: 'marquee';
+      startX: number;
+      startY: number;
+      currX: number;
+      currY: number;
+      additive: boolean;
+      baseIds: string[];
     }
   | {
       kind: 'rotate';
@@ -132,7 +147,7 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   contentCategory,
   phaseTitle,
   objects,
-  selectedId,
+  selectedIds,
   snapToGrid,
   zoom,
   readOnly = false,
@@ -144,10 +159,11 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   nowMs,
   peers,
   activeSlideId,
-  onSelect,
+  onSelectIds,
   onCreateObject,
   onEmitLaser,
   onUpdateObject,
+  onBatchUpdateObjects,
   onCursorMove,
 }) => {
   const [dragState, setDragState] = useState<DragState | null>(null);
@@ -174,21 +190,42 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   const handlePointerDownObject = (e: React.PointerEvent<SVGGElement>, obj: BoardObject) => {
     if (readOnly || activeTool !== 'select') return;
     e.stopPropagation();
-    onSelect(obj.id);
-    if (obj.locked) return;
+
+    let nextSelected: string[];
+    if (e.shiftKey) {
+      if (selectedIds.includes(obj.id)) {
+        nextSelected = selectedIds.filter((id) => id !== obj.id);
+        onSelectIds(nextSelected);
+        return;
+      } else {
+        nextSelected = [...selectedIds, obj.id];
+      }
+    } else if (selectedIds.includes(obj.id)) {
+      nextSelected = selectedIds;
+    } else {
+      nextSelected = [obj.id];
+    }
+
+    onSelectIds(nextSelected);
+
+    const movable = objects.filter((o) => nextSelected.includes(o.id) && !o.locked && !o.hidden);
+    if (movable.length === 0) return;
+
     const pt = getSvgCoords(e);
     hasMovedRef.current = false;
     (e.currentTarget as SVGGElement).setPointerCapture(e.pointerId);
 
     setDragState({
-      kind: 'move',
-      id: obj.id,
+      kind: 'move_group',
       startMouseX: pt.x,
       startMouseY: pt.y,
-      origX: obj.x,
-      origY: obj.y,
-      origEndX: obj.type === 'arrow' ? obj.endX : undefined,
-      origEndY: obj.type === 'arrow' ? obj.endY : undefined,
+      items: movable.map((o) => ({
+        id: o.id,
+        origX: o.x,
+        origY: o.y,
+        origEndX: o.type === 'arrow' ? o.endX : undefined,
+        origEndY: o.type === 'arrow' ? o.endY : undefined,
+      })),
     });
   };
 
@@ -196,7 +233,18 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
     if (readOnly) return;
     const pt = getSvgCoords(e);
     if (activeTool === 'select') {
-      onSelect(null);
+      (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+      const additive = e.shiftKey;
+      if (!additive) onSelectIds([]);
+      setDragState({
+        kind: 'marquee',
+        startX: pt.x,
+        startY: pt.y,
+        currX: pt.x,
+        currY: pt.y,
+        additive,
+        baseIds: additive ? selectedIds : [],
+      });
       return;
     }
     if (activeTool === 'text') {
@@ -269,28 +317,65 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
     if (!dragState) return;
     hasMovedRef.current = true;
 
-    if (dragState.kind === 'move') {
-      const dx = pt.x - dragState.startMouseX;
-      const dy = pt.y - dragState.startMouseY;
-      const newX = snap(dragState.origX + dx, snapToGrid);
-      const newY = snap(dragState.origY + dy, snapToGrid);
+    if (dragState.kind === 'marquee') {
+      const minX = Math.min(dragState.startX, pt.x);
+      const maxX = Math.max(dragState.startX, pt.x);
+      const minY = Math.min(dragState.startY, pt.y);
+      const maxY = Math.max(dragState.startY, pt.y);
+      setDragState({ ...dragState, currX: pt.x, currY: pt.y });
 
-      if (dragState.origEndX !== undefined && dragState.origEndY !== undefined) {
-        const appliedDx = newX - dragState.origX;
-        const appliedDy = newY - dragState.origY;
-        onUpdateObject(
-          dragState.id,
-          {
-            x: newX,
-            y: newY,
-            endX: dragState.origEndX + appliedDx,
-            endY: dragState.origEndY + appliedDy,
-          } as Partial<ArrowObject>,
-          false
-        );
-      } else {
-        onUpdateObject(dragState.id, { x: newX, y: newY }, false);
+      if (maxX - minX > 4 || maxY - minY > 4) {
+        const hitIds = objects
+          .filter((o) => {
+            if (o.hidden) return false;
+            if (o.type === 'arrow') {
+              const cx = (o.x + o.endX) / 2;
+              const cy = (o.y + o.endY) / 2;
+              return (
+                (o.x >= minX && o.x <= maxX && o.y >= minY && o.y <= maxY) ||
+                (o.endX >= minX && o.endX <= maxX && o.endY >= minY && o.endY <= maxY) ||
+                (cx >= minX && cx <= maxX && cy >= minY && cy <= maxY)
+              );
+            }
+            return o.x >= minX && o.x <= maxX && o.y >= minY && o.y <= maxY;
+          })
+          .map((o) => o.id);
+        const merged = Array.from(new Set([...dragState.baseIds, ...hitIds]));
+        onSelectIds(merged);
       }
+      return;
+    }
+
+    if (dragState.kind === 'move_group') {
+      const rawDx = pt.x - dragState.startMouseX;
+      const rawDy = pt.y - dragState.startMouseY;
+      const first = dragState.items[0];
+      const snappedFirstX = snap(first.origX + rawDx, snapToGrid);
+      const snappedFirstY = snap(first.origY + rawDy, snapToGrid);
+      const appliedDx = snappedFirstX - first.origX;
+      const appliedDy = snappedFirstY - first.origY;
+
+      const updates = dragState.items.map((item) => {
+        if (item.origEndX !== undefined && item.origEndY !== undefined) {
+          return {
+            id: item.id,
+            patch: {
+              x: item.origX + appliedDx,
+              y: item.origY + appliedDy,
+              endX: item.origEndX + appliedDx,
+              endY: item.origEndY + appliedDy,
+            } as Partial<ArrowObject>,
+          };
+        }
+        return {
+          id: item.id,
+          patch: {
+            x: item.origX + appliedDx,
+            y: item.origY + appliedDy,
+          },
+        };
+      });
+      onBatchUpdateObjects(updates, false);
     } else if (dragState.kind === 'rotate') {
       const angleRad = Math.atan2(pt.y - dragState.centerY, pt.x - dragState.centerX);
       let angleDeg = (angleRad * 180) / Math.PI + 90;
@@ -347,10 +432,14 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
       setDraftLine(null);
       return;
     }
-    if (dragState && hasMovedRef.current) {
-      const target = objects.find((o) => o.id === dragState.id);
-      if (target) {
-        onUpdateObject(target.id, {}, true);
+    if (dragState && hasMovedRef.current && dragState.kind !== 'marquee') {
+      if (dragState.kind === 'move_group') {
+        onBatchUpdateObjects([], true);
+      } else {
+        const target = objects.find((o) => o.id === dragState.id);
+        if (target) {
+          onUpdateObject(target.id, {}, true);
+        }
       }
     }
     setDragState(null);
@@ -458,7 +547,8 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   };
 
   const renderObject = (obj: BoardObject) => {
-    const isSelected = obj.id === selectedId;
+    const isSelected = selectedIds.includes(obj.id);
+    const isSingleSelected = isSelected && selectedIds.length === 1;
 
     if (obj.type === 'arrow') {
       const isTether = obj.style === 'tether';
@@ -1610,7 +1700,7 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
               strokeWidth={2}
               pointerEvents="none"
             />
-            {obj.type !== 'role' && obj.type !== 'waymark' && !obj.locked && (
+            {isSingleSelected && obj.type !== 'role' && obj.type !== 'waymark' && !obj.locked && (
               <>
                 <line
                   x1={0}
@@ -1885,8 +1975,21 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
           })()}
         </g>
 
-        {/* Live Draft Drawing Previews (Pen / Line / Laser) */}
+        {/* Live Draft Drawing Previews (Pen / Line / Laser / Marquee) */}
         <g data-export-ignore="true" pointerEvents="none">
+          {dragState?.kind === 'marquee' && (
+            <rect
+              x={Math.min(dragState.startX, dragState.currX)}
+              y={Math.min(dragState.startY, dragState.currY)}
+              width={Math.abs(dragState.currX - dragState.startX)}
+              height={Math.abs(dragState.currY - dragState.startY)}
+              fill="rgba(99, 102, 241, 0.14)"
+              stroke="#818cf8"
+              strokeWidth={1.5}
+              strokeDasharray="5 3"
+              rx={2}
+            />
+          )}
           {draftPen && draftPen.length > 1 && (
             <polyline
               points={draftPen.map((p) => `${p.x},${p.y}`).join(' ')}

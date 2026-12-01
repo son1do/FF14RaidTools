@@ -244,6 +244,80 @@ export function transformSlideObjects(
   });
 }
 
+export type AlignKind =
+  | 'left'
+  | 'center_h'
+  | 'right'
+  | 'top'
+  | 'center_v'
+  | 'bottom'
+  | 'distribute_h'
+  | 'distribute_v';
+
+export function alignSelectedObjects(
+  objects: BoardObject[],
+  selectedIds: string[],
+  kind: AlignKind
+): BoardObject[] {
+  const targets = objects.filter((o) => selectedIds.includes(o.id) && !o.locked);
+  if (targets.length < 2) return objects;
+
+  const xs = targets.map((t) => t.x);
+  const ys = targets.map((t) => t.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const midX = Math.round((minX + maxX) / 2);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const midY = Math.round((minY + maxY) / 2);
+
+  const posMap = new Map<string, { x: number; y: number }>();
+
+  if (kind === 'distribute_h' && targets.length >= 3) {
+    const sorted = [...targets].sort((a, b) => a.x - b.x);
+    const step = (maxX - minX) / (sorted.length - 1);
+    sorted.forEach((t, i) => posMap.set(t.id, { x: Math.round(minX + step * i), y: t.y }));
+  } else if (kind === 'distribute_v' && targets.length >= 3) {
+    const sorted = [...targets].sort((a, b) => a.y - b.y);
+    const step = (maxY - minY) / (sorted.length - 1);
+    sorted.forEach((t, i) => posMap.set(t.id, { x: t.x, y: Math.round(minY + step * i) }));
+  } else {
+    targets.forEach((t) => {
+      switch (kind) {
+        case 'left':
+          posMap.set(t.id, { x: minX, y: t.y });
+          break;
+        case 'center_h':
+          posMap.set(t.id, { x: midX, y: t.y });
+          break;
+        case 'right':
+          posMap.set(t.id, { x: maxX, y: t.y });
+          break;
+        case 'top':
+          posMap.set(t.id, { x: t.x, y: minY });
+          break;
+        case 'center_v':
+          posMap.set(t.id, { x: t.x, y: midY });
+          break;
+        case 'bottom':
+          posMap.set(t.id, { x: t.x, y: maxY });
+          break;
+      }
+    });
+  }
+
+  return objects.map((obj) => {
+    const next = posMap.get(obj.id);
+    if (!next) return obj;
+    const dx = next.x - obj.x;
+    const dy = next.y - obj.y;
+    if (obj.type === 'arrow') {
+      return { ...obj, x: next.x, y: next.y, endX: obj.endX + dx, endY: obj.endY + dy };
+    }
+    return { ...obj, x: next.x, y: next.y };
+  });
+}
+
 /**
  * Automatically generates a clean FF14 /p chat macro from the current slide's role positions.
  */

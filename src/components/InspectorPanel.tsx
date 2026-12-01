@@ -1,5 +1,13 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceAround,
   Copy,
   Eye,
   EyeOff,
@@ -14,15 +22,19 @@ import {
 import { ArenaConfig, BoardObject, JobCode, LineStrokeStyle } from '../types/raid';
 import { JOB_MAP, JobBadgeIcon, JOBS } from '../lib/jobs';
 import { TARGET_MARKER_MAP } from '../lib/markers';
+import { AlignKind } from '../lib/presetsAndMacro';
 
 interface InspectorPanelProps {
   objects: BoardObject[];
-  selectedId: string | null;
+  selectedIds: string[];
   selectedObject: BoardObject | null;
   arena: ArenaConfig;
-  onSelect: (id: string | null) => void;
+  onSelectIds: (ids: string[]) => void;
   onUpdateObject: (id: string, patch: Partial<BoardObject>, commit?: boolean) => void;
-  onDuplicateObject: (id: string) => void;
+  onDuplicateSelected: () => void;
+  onToggleLockSelected: () => void;
+  onDeleteSelected: () => void;
+  onAlignSelected: (kind: AlignKind) => void;
   onDeleteObject: (id: string) => void;
   onUpdateArena: (patch: Partial<ArenaConfig>) => void;
 }
@@ -92,17 +104,23 @@ function getLayerDisplayName(obj: BoardObject): string {
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   objects,
-  selectedId,
+  selectedIds,
   selectedObject,
   arena,
-  onSelect,
+  onSelectIds,
   onUpdateObject,
-  onDuplicateObject,
+  onDuplicateSelected,
+  onToggleLockSelected,
+  onDeleteSelected,
+  onAlignSelected,
   onDeleteObject,
   onUpdateArena,
 }) => {
   const [rightTab, setRightTab] = useState<'props' | 'layers'>('props');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isMultiSelect = selectedIds.length >= 2;
+  const selectedObjects = objects.filter((o) => selectedIds.includes(o.id));
+  const allLocked = selectedObjects.length > 0 && selectedObjects.every((o) => Boolean(o.locked));
 
   const handleBgUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -131,7 +149,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           }`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
-          {selectedObject ? 'プロパティ' : 'フィールド'}
+          {isMultiSelect ? `複数 (${selectedIds.length})` : selectedObject ? 'プロパティ' : 'フィールド'}
         </button>
         <button
           type="button"
@@ -157,11 +175,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           ) : (
             <div className="space-y-1">
               {[...objects].reverse().map((item) => {
-                const isSelected = item.id === selectedId;
+                const isSelected = selectedIds.includes(item.id);
                 return (
                   <div
                     key={item.id}
-                    onClick={() => onSelect(item.id)}
+                    onClick={(e) => {
+                      if (e.shiftKey) {
+                        onSelectIds(
+                          isSelected
+                            ? selectedIds.filter((id) => id !== item.id)
+                            : [...selectedIds, item.id]
+                        );
+                      } else {
+                        onSelectIds([item.id]);
+                      }
+                    }}
                     className={`flex cursor-pointer items-center justify-between gap-1 rounded-md border px-2 py-1.5 transition ${
                       isSelected
                         ? 'border-indigo-500/60 bg-indigo-500/15 text-indigo-100'
@@ -222,8 +250,155 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
       )}
 
+      {/* MULTI-SELECT PANEL */}
+      {rightTab === 'props' && isMultiSelect && (
+        <div className="flex flex-1 flex-col overflow-y-auto p-3">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="font-semibold text-indigo-200">
+              {selectedIds.length} 個のオブジェクトを選択中
+            </span>
+            <button
+              type="button"
+              onClick={() => onSelectIds([])}
+              className="text-[10px] text-slate-400 hover:text-white"
+            >
+              選択解除
+            </button>
+          </div>
+
+          {/* Quick Batch Actions */}
+          <div className="mb-4 grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={onDuplicateSelected}
+              className="flex flex-col items-center gap-1 rounded-lg border border-slate-800 bg-[#0b0f17] py-2 text-[11px] text-slate-200 transition hover:border-indigo-500/60 hover:bg-slate-800"
+            >
+              <Copy className="h-3.5 w-3.5 text-sky-400" />
+              一括複製
+            </button>
+            <button
+              type="button"
+              onClick={onToggleLockSelected}
+              className={`flex flex-col items-center gap-1 rounded-lg border py-2 text-[11px] transition ${
+                allLocked
+                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                  : 'border-slate-800 bg-[#0b0f17] text-slate-200 hover:border-indigo-500/60 hover:bg-slate-800'
+              }`}
+            >
+              {allLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+              {allLocked ? '一括解除' : '一括ロック'}
+            </button>
+            <button
+              type="button"
+              onClick={onDeleteSelected}
+              className="flex flex-col items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 py-2 text-[11px] text-red-300 transition hover:bg-red-500/20"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              一括削除
+            </button>
+          </div>
+
+          {/* Horizontal Alignment */}
+          <div className="mb-3">
+            <label className="mb-1.5 block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+              水平整列（X座標揃え）
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onAlignSelected('left')}
+                className="flex flex-col items-center gap-1 rounded-md border border-slate-800 bg-[#0b0f17] py-2 text-[10px] text-slate-200 hover:border-indigo-500/60 hover:bg-slate-800"
+              >
+                <AlignStartVertical className="h-3.5 w-3.5 text-indigo-400" />
+                左揃え
+              </button>
+              <button
+                type="button"
+                onClick={() => onAlignSelected('center_h')}
+                className="flex flex-col items-center gap-1 rounded-md border border-slate-800 bg-[#0b0f17] py-2 text-[10px] text-slate-200 hover:border-indigo-500/60 hover:bg-slate-800"
+              >
+                <AlignCenterVertical className="h-3.5 w-3.5 text-indigo-400" />
+                中央揃え
+              </button>
+              <button
+                type="button"
+                onClick={() => onAlignSelected('right')}
+                className="flex flex-col items-center gap-1 rounded-md border border-slate-800 bg-[#0b0f17] py-2 text-[10px] text-slate-200 hover:border-indigo-500/60 hover:bg-slate-800"
+              >
+                <AlignEndVertical className="h-3.5 w-3.5 text-indigo-400" />
+                右揃え
+              </button>
+            </div>
+          </div>
+
+          {/* Vertical Alignment */}
+          <div className="mb-3">
+            <label className="mb-1.5 block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+              垂直整列（Y座標揃え）
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onAlignSelected('top')}
+                className="flex flex-col items-center gap-1 rounded-md border border-slate-800 bg-[#0b0f17] py-2 text-[10px] text-slate-200 hover:border-indigo-500/60 hover:bg-slate-800"
+              >
+                <AlignStartHorizontal className="h-3.5 w-3.5 text-sky-400" />
+                上揃え
+              </button>
+              <button
+                type="button"
+                onClick={() => onAlignSelected('center_v')}
+                className="flex flex-col items-center gap-1 rounded-md border border-slate-800 bg-[#0b0f17] py-2 text-[10px] text-slate-200 hover:border-indigo-500/60 hover:bg-slate-800"
+              >
+                <AlignCenterHorizontal className="h-3.5 w-3.5 text-sky-400" />
+                中央揃え
+              </button>
+              <button
+                type="button"
+                onClick={() => onAlignSelected('bottom')}
+                className="flex flex-col items-center gap-1 rounded-md border border-slate-800 bg-[#0b0f17] py-2 text-[10px] text-slate-200 hover:border-indigo-500/60 hover:bg-slate-800"
+              >
+                <AlignEndHorizontal className="h-3.5 w-3.5 text-sky-400" />
+                下揃え
+              </button>
+            </div>
+          </div>
+
+          {/* Distribute evenly (3+ items) */}
+          <div className="mb-3">
+            <label className="mb-1.5 block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+              均等配置（3個以上）
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={selectedIds.length < 3}
+                onClick={() => onAlignSelected('distribute_h')}
+                className="flex items-center justify-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] py-2 text-[11px] text-slate-200 hover:border-indigo-500/60 hover:bg-slate-800 disabled:opacity-35"
+              >
+                <AlignHorizontalSpaceAround className="h-3.5 w-3.5 text-emerald-400" />
+                横等間隔
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.length < 3}
+                onClick={() => onAlignSelected('distribute_v')}
+                className="flex items-center justify-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] py-2 text-[11px] text-slate-200 hover:border-indigo-500/60 hover:bg-slate-800 disabled:opacity-35"
+              >
+                <AlignVerticalSpaceAround className="h-3.5 w-3.5 text-emerald-400" />
+                縦等間隔
+              </button>
+            </div>
+          </div>
+
+          <p className="mt-auto rounded-lg border border-slate-800/80 bg-[#0b0f17] p-2.5 text-[10px] leading-relaxed text-slate-400">
+            キャンバス上で選択中のいずれかをドラッグすると、選択した {selectedIds.length} 個をまとめて移動できます。
+          </p>
+        </div>
+      )}
+
       {/* PROPERTIES / ARENA TAB */}
-      {rightTab === 'props' && !selectedObject && (
+      {rightTab === 'props' && !isMultiSelect && !selectedObject && (
         <div className="flex flex-1 flex-col overflow-y-auto p-3">
           <h2 className="mb-3 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
             フィールド設定
@@ -382,16 +557,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <p className="mb-1 font-semibold text-slate-300">ショートカット</p>
             <ul className="space-y-0.5">
               <li>• <kbd className="rounded bg-slate-800 px-1">/</kbd> : 素材をクイック検索</li>
+              <li>• <kbd className="rounded bg-slate-800 px-1">ドラッグ</kbd> / <kbd className="rounded bg-slate-800 px-1">Shift+クリック</kbd> : 複数選択</li>
+              <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+A</kbd> : 全オブジェクト選択</li>
               <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+Z/Y</kbd> : 元に戻す / やり直す</li>
-              <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+D</kbd> : 選択オブジェクト複製</li>
-              <li>• <kbd className="rounded bg-slate-800 px-1">Delete</kbd> : 選択オブジェクト削除</li>
-              <li>• <kbd className="rounded bg-slate-800 px-1">Shift</kbd> + 回転 : 15°スナップ</li>
+              <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+D</kbd> : 複製 / <kbd className="rounded bg-slate-800 px-1">Delete</kbd> : 削除</li>
             </ul>
           </div>
         </div>
       )}
 
-      {rightTab === 'props' && selectedObject && (() => {
+      {rightTab === 'props' && !isMultiSelect && selectedObject && (() => {
         const obj = selectedObject;
         const update = (patch: Partial<BoardObject>) => onUpdateObject(obj.id, patch, true);
 
@@ -424,7 +599,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onDuplicateObject(obj.id)}
+                  onClick={onDuplicateSelected}
                   title="複製 (Ctrl+D)"
                   className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
                 >
