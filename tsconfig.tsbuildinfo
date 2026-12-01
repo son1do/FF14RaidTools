@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/cloudsettingsmodal.tsx","./src/components/inspectorpanel.tsx","./src/components/palettepanel.tsx","./src/components/raidcanvas.tsx","./src/components/slidedeck.tsx","./src/lib/defaults.ts","./src/lib/exportutils.ts","./src/lib/sync.ts","./src/types/raid.ts"],"version":"5.9.3"}
