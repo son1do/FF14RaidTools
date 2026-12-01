@@ -371,14 +371,13 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                         <button
                           key={job.code}
                           type="button"
-                          title={`${job.nameJa} (${job.code})`}
+                          title={job.nameJa}
                           onClick={() =>
                             onAddObject(createJobObject(job.code, 400 + jitter(), 400 + jitter()))
                           }
-                          className="flex flex-col items-center gap-0.5 rounded-md border border-slate-800/90 bg-[#0b0f17] p-1 transition hover:border-indigo-500/60 hover:bg-slate-800/80 active:scale-95"
+                          className="flex items-center justify-center rounded-md border border-slate-800/90 bg-[#0b0f17] p-1.5 transition hover:border-indigo-500/60 hover:bg-slate-800/80 active:scale-95"
                         >
-                          <JobBadgeIcon code={job.code} size={26} />
-                          <span className="text-[9px] font-bold text-slate-400">{job.code}</span>
+                          <JobBadgeIcon code={job.code} size={30} />
                         </button>
                       ))}
                     </div>

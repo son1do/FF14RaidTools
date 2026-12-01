@@ -273,7 +273,7 @@ export function createJobObject(job: JobCode, x = CANVAS_CENTER, y = CANVAS_CENT
     type: 'role',
     roleType: def.defaultRole,
     job,
-    label: job,
+    label: '',
     x,
     y,
     rotation: 0,

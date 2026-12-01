@@ -57,7 +57,7 @@ export const JOB_MAP: Record<JobCode, JobDefinition> = JOBS.reduce(
 );
 
 export function getJobIconUrl(code: JobCode): string {
-  return `/assets/jobs/${code}.png`;
+  return `/assets/jobs/${code}.webp`;
 }
 
 export const JobBadgeIcon: React.FC<{
