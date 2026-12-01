@@ -893,6 +893,9 @@ export const App: React.FC = () => {
             <RaidCanvas
               svgRef={svgRef}
               arena={activeFolder.arena}
+              contentName={activeFolder.name}
+              contentCategory={activeFolder.category}
+              phaseTitle={activeSlide.title}
               objects={activeSlide.objects}
               selectedId={selectedId}
               snapToGrid={snapToGrid}

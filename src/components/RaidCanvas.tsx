@@ -5,6 +5,7 @@ import {
   BoardObject,
   CANVAS_CENTER,
   CANVAS_SIZE,
+  ContentCategory,
   EditorTool,
   PeerPresence,
   PenPoint,
@@ -17,6 +18,9 @@ import { getDiceStyle, TARGET_MARKER_MAP } from '../lib/markers';
 interface RaidCanvasProps {
   svgRef: React.RefObject<SVGSVGElement | null>;
   arena: ArenaConfig;
+  contentName: string;
+  contentCategory: ContentCategory;
+  phaseTitle: string;
   objects: BoardObject[];
   selectedId: string | null;
   snapToGrid: boolean;
@@ -119,6 +123,9 @@ function getRotateHandleDistance(obj: BoardObject): number {
 export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   svgRef,
   arena,
+  contentName,
+  contentCategory,
+  phaseTitle,
   objects,
   selectedId,
   snapToGrid,
@@ -1755,6 +1762,86 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
 
         {/* Objects */}
         {sortedObjects.map(renderObject)}
+
+        {/* Content & Phase Header Overlay (included in PNG/Clipboard export) */}
+        <g pointerEvents="none" transform="translate(16, 16)">
+          {(() => {
+            const catColors: Record<ContentCategory, { bg: string; stroke: string; text: string }> = {
+              零式: { bg: '#312e81', stroke: '#6366f1', text: '#c7d2fe' },
+              絶: { bg: '#78350f', stroke: '#f59e0b', text: '#fde68a' },
+              極: { bg: '#0c4a6e', stroke: '#38bdf8', text: '#bae6fd' },
+              その他: { bg: '#334155', stroke: '#64748b', text: '#e2e8f0' },
+            };
+            const cc = catColors[contentCategory] ?? catColors['零式'];
+            const safeContent = contentName || 'コンテンツ';
+            const safePhase = phaseTitle || 'Phase 1';
+            const estWidth = Math.max(
+              150,
+              Math.min(
+                360,
+                Math.max(safeContent.length * 13 + 56, safePhase.length * 12 + 28)
+              )
+            );
+            return (
+              <g>
+                <rect
+                  x={0}
+                  y={0}
+                  width={estWidth}
+                  height={52}
+                  rx={10}
+                  fill="rgba(11, 15, 23, 0.84)"
+                  stroke="rgba(148, 163, 184, 0.28)"
+                  strokeWidth={1.2}
+                />
+                {/* Category pill */}
+                <rect
+                  x={10}
+                  y={9}
+                  width={34}
+                  height={16}
+                  rx={4}
+                  fill={cc.bg}
+                  stroke={cc.stroke}
+                  strokeWidth={1}
+                />
+                <text
+                  x={27}
+                  y={17.5}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill={cc.text}
+                  fontSize="9.5"
+                  fontWeight="800"
+                >
+                  {contentCategory}
+                </text>
+                {/* Content Name */}
+                <text
+                  x={52}
+                  y={17.5}
+                  dominantBaseline="central"
+                  fill="#cbd5e1"
+                  fontSize="12"
+                  fontWeight="700"
+                >
+                  {safeContent}
+                </text>
+                {/* Phase Name */}
+                <text
+                  x={12}
+                  y={38.5}
+                  dominantBaseline="central"
+                  fill="#f8fafc"
+                  fontSize="13.5"
+                  fontWeight="800"
+                >
+                  {safePhase}
+                </text>
+              </g>
+            );
+          })()}
+        </g>
 
         {/* Live Draft Drawing Previews (Pen / Line) */}
         <g data-export-ignore="true" pointerEvents="none">
