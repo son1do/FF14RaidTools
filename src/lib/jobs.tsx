@@ -76,3 +76,96 @@ export const JobBadgeIcon: React.FC<{
   );
 };
 
+export function getRoleTheme(role: RoleType): 'tank' | 'healer' | 'dps' {
+  if (role === 'MT' || role === 'ST') return 'tank';
+  if (role === 'H1' || role === 'H2') return 'healer';
+  return 'dps';
+}
+
+export const RoleBadgeIcon: React.FC<{
+  role: RoleType;
+  label?: string;
+  size?: number;
+}> = ({ role, label, size = 34 }) => {
+  const theme = getRoleTheme(role);
+  const bgTop = theme === 'tank' ? '#2d418c' : theme === 'healer' ? '#3a6c30' : '#6e3232';
+  const bgBot = theme === 'tank' ? '#17224d' : theme === 'healer' ? '#1c3817' : '#361717';
+  const text = label || role;
+  const uidPrefix = `rb_${role}_${theme}`;
+
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" className="shrink-0 drop-shadow">
+      <defs>
+        <linearGradient id={`${uidPrefix}_bg`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor={bgTop} />
+          <stop offset="100%" stopColor={bgBot} />
+        </linearGradient>
+        <linearGradient id={`${uidPrefix}_frame`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#f7e3b0" />
+          <stop offset="35%" stopColor="#c59c57" />
+          <stop offset="75%" stopColor="#8b6731" />
+          <stop offset="100%" stopColor="#e3c47d" />
+        </linearGradient>
+        <linearGradient id={`${uidPrefix}_text`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#fff7d6" />
+          <stop offset="48%" stopColor="#eec16b" />
+          <stop offset="100%" stopColor="#a77226" />
+        </linearGradient>
+      </defs>
+      {/* Outer dark bevel shadow */}
+      <rect x="7" y="7" width="50" height="50" rx="11.5" fill="#120d08" />
+      {/* Gold metallic frame (slimmer) */}
+      <rect
+        x="8.6"
+        y="8.6"
+        width="46.8"
+        height="46.8"
+        rx="10"
+        fill={`url(#${uidPrefix}_bg)`}
+        stroke={`url(#${uidPrefix}_frame)`}
+        strokeWidth="3.2"
+      />
+      {/* Inner recessed dark rim */}
+      <rect
+        x="10.4"
+        y="10.4"
+        width="43.2"
+        height="43.2"
+        rx="8.2"
+        fill="none"
+        stroke="#0c0906"
+        strokeOpacity="0.68"
+        strokeWidth="1.4"
+      />
+      {/* Subtle top inner highlight */}
+      <rect
+        x="11.4"
+        y="11.4"
+        width="41.2"
+        height="41.2"
+        rx="7.4"
+        fill="none"
+        stroke="#ffffff"
+        strokeOpacity="0.1"
+        strokeWidth="0.9"
+      />
+      {/* Metallic gold role lettering */}
+      <text
+        x="32"
+        y="33"
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill={`url(#${uidPrefix}_text)`}
+        stroke="#1b1207"
+        strokeWidth="2.2"
+        paintOrder="stroke"
+        fontSize={text.length > 2 ? '16.5' : '21'}
+        fontWeight="600"
+        letterSpacing="0.01em"
+      >
+        {text}
+      </text>
+    </svg>
+  );
+};
+

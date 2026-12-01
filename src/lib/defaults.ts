@@ -261,7 +261,7 @@ export function createRoleObject(roleType: RoleType, x = CANVAS_CENTER, y = CANV
     y,
     rotation: 0,
     opacity: 1,
-    size: 24,
+    size: 26,
     color: ROLE_COLORS[roleType],
   };
 }

@@ -63,6 +63,7 @@ import {
   JobBadgeIcon,
   JobCategory,
   JOBS,
+  RoleBadgeIcon,
 } from '../lib/jobs';
 import {
   DEBUFFS,
@@ -316,13 +317,13 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                         <button
                           key={role}
                           type="button"
+                          title={`ロール: ${role}`}
                           onClick={() =>
                             onAddObject(createRoleObject(role, 400 + jitter(), 400 + jitter()))
                           }
-                          className="flex items-center justify-center rounded-md border border-white/10 py-1.5 text-[11px] font-bold text-white shadow-xs transition hover:brightness-115 active:scale-95"
-                          style={{ backgroundColor: ROLE_COLORS[role] }}
+                          className="flex items-center justify-center rounded-md border border-slate-800/90 bg-[#0b0f17] p-1.5 transition hover:border-indigo-500/60 hover:bg-slate-800/80 active:scale-95"
                         >
-                          {role}
+                          <RoleBadgeIcon role={role} size={32} />
                         </button>
                       ))}
                     </div>
@@ -377,7 +378,7 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                           }
                           className="flex items-center justify-center rounded-md border border-slate-800/90 bg-[#0b0f17] p-1.5 transition hover:border-indigo-500/60 hover:bg-slate-800/80 active:scale-95"
                         >
-                          <JobBadgeIcon code={job.code} size={30} />
+                          <JobBadgeIcon code={job.code} size={32} />
                         </button>
                       ))}
                     </div>

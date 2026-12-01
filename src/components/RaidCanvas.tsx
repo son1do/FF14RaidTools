@@ -13,7 +13,7 @@ import {
   WAYMARK_STYLES,
 } from '../types/raid';
 import { createArrowObject, createPenObject, createTextObject, uid } from '../lib/defaults';
-import { getJobIconUrl } from '../lib/jobs';
+import { getJobIconUrl, getRoleTheme } from '../lib/jobs';
 import { DEBUFF_MAP, getDiceStyle, TARGET_MARKER_MAP } from '../lib/markers';
 
 interface RaidCanvasProps {
@@ -1415,31 +1415,69 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
                 </g>
               )}
             </g>
-          ) : (
-            <g>
-              <circle
-                cx={0}
-                cy={0}
-                r={obj.size}
-                fill={obj.color}
-                stroke="#f8fafc"
-                strokeWidth={2.5}
-              />
-              <g transform={`rotate(${-obj.rotation})`}>
+          ) : (() => {
+            const theme = getRoleTheme(obj.roleType);
+            const bgGrad =
+              theme === 'tank'
+                ? 'url(#ff14-role-tank)'
+                : theme === 'healer'
+                ? 'url(#ff14-role-healer)'
+                : 'url(#ff14-role-dps)';
+            const s = obj.size;
+            const text = obj.label || obj.roleType;
+            return (
+              <g transform={`rotate(${-obj.rotation})`} filter="url(#ff14-role-shadow)">
+                {/* Outer dark bevel */}
+                <rect
+                  x={-s * 0.78}
+                  y={-s * 0.78}
+                  width={s * 1.56}
+                  height={s * 1.56}
+                  rx={s * 0.35}
+                  fill="#120d08"
+                />
+                {/* Gold metallic frame (slimmer) + FF14 role gradient background */}
+                <rect
+                  x={-s * 0.73}
+                  y={-s * 0.73}
+                  width={s * 1.46}
+                  height={s * 1.46}
+                  rx={s * 0.31}
+                  fill={bgGrad}
+                  stroke="url(#ff14-role-frame)"
+                  strokeWidth={Math.max(1.6, s * 0.1)}
+                />
+                {/* Inner recessed rim */}
+                <rect
+                  x={-s * 0.67}
+                  y={-s * 0.67}
+                  width={s * 1.34}
+                  height={s * 1.34}
+                  rx={s * 0.25}
+                  fill="none"
+                  stroke="#0c0906"
+                  strokeOpacity={0.68}
+                  strokeWidth={Math.max(0.9, s * 0.044)}
+                />
+                {/* Metallic gold lettering */}
                 <text
                   x={0}
-                  y={1}
+                  y={0.8}
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fill="#ffffff"
-                  fontSize={Math.max(11, obj.size * 0.58)}
-                  fontWeight="800"
+                  fill="url(#ff14-role-gold-text)"
+                  stroke="#1b1207"
+                  strokeWidth={Math.max(1.4, s * 0.075)}
+                  paintOrder="stroke"
+                  fontSize={text.length > 2 ? Math.max(9.5, s * 0.48) : Math.max(11, s * 0.64)}
+                  fontWeight="600"
+                  letterSpacing="0.01em"
                 >
-                  {obj.label || obj.roleType}
+                  {text}
                 </text>
               </g>
-            </g>
-          )
+            );
+          })()
         )}
 
         {obj.type === 'marker' && (() => {
@@ -1969,6 +2007,34 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
             <stop offset="75%" stopColor="#ef4444" stopOpacity="0.14" />
             <stop offset="100%" stopColor="#ef4444" stopOpacity="0.04" />
           </radialGradient>
+
+          {/* FF14 Role Icon gradients & shadow (matching ffxiv-ttrpg-icons-pack gold bevel style) */}
+          <filter id="ff14-role-shadow" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy="1.8" stdDeviation="1.6" floodColor="#000000" floodOpacity="0.65" />
+          </filter>
+          <linearGradient id="ff14-role-frame" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#f7e3b0" />
+            <stop offset="35%" stopColor="#c59c57" />
+            <stop offset="75%" stopColor="#8b6731" />
+            <stop offset="100%" stopColor="#e3c47d" />
+          </linearGradient>
+          <linearGradient id="ff14-role-gold-text" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#fff7d6" />
+            <stop offset="48%" stopColor="#eec16b" />
+            <stop offset="100%" stopColor="#a77226" />
+          </linearGradient>
+          <linearGradient id="ff14-role-tank" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#2d418c" />
+            <stop offset="100%" stopColor="#17224d" />
+          </linearGradient>
+          <linearGradient id="ff14-role-healer" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#3a6c30" />
+            <stop offset="100%" stopColor="#1c3817" />
+          </linearGradient>
+          <linearGradient id="ff14-role-dps" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#6e3232" />
+            <stop offset="100%" stopColor="#361717" />
+          </linearGradient>
         </defs>
 
         {/* Arena Base */}
