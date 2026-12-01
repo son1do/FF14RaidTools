@@ -281,6 +281,7 @@ export type GuideBlock =
   | { id: string; type: 'heading'; text: string }
   | { id: string; type: 'text'; text: string }
   | { id: string; type: 'diagram'; slideId: string; caption: string }
+  | { id: string; type: 'image'; src: string; name: string; caption: string; widthPercent?: number }
   | { id: string; type: 'macro'; title: string; content: string }
   | { id: string; type: 'callout'; tone: 'tip' | 'warn' | 'mitigation'; title: string; text: string };
 

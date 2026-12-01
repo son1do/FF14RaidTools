@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -13,8 +13,10 @@ import {
   FileText,
   Heading2,
   Image as ImageIcon,
+  ImagePlus,
   Italic,
   Lightbulb,
+  Link2,
   List,
   Pencil,
   Plus,
@@ -25,6 +27,7 @@ import {
   Terminal,
   Trash2,
   Undo2,
+  Upload,
   Wand2,
 } from 'lucide-react';
 import { GuideBlock, RaidContentFolder, Slide } from '../types/raid';
@@ -45,6 +48,73 @@ interface BossGuidePageProps {
 }
 
 const noop = () => {};
+
+/**
+ * Compress/resize large uploaded raster images (max 1600px) so localStorage & Realtime sync stay fast.
+ * SVGs are preserved as-is.
+ */
+function fileToOptimizedDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('画像の読み込みに失敗しました'));
+    reader.onload = () => {
+      const rawUrl = String(reader.result ?? '');
+      if (file.type === 'image/svg+xml' || !file.type.startsWith('image/')) {
+        resolve(rawUrl);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(rawUrl);
+      img.onload = () => {
+        const MAX_DIM = 1600;
+        let { naturalWidth: w, naturalHeight: h } = img;
+        if (w <= MAX_DIM && h <= MAX_DIM && rawUrl.length < 400_000) {
+          resolve(rawUrl);
+          return;
+        }
+        const scale = Math.min(1, MAX_DIM / Math.max(w, h));
+        w = Math.max(1, Math.round(w * scale));
+        h = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const webp = canvas.toDataURL('image/webp', 0.86);
+        resolve(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png'));
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function copyImageSrcToClipboard(src: string): Promise<void> {
+  if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+    throw new Error('お使いのブラウザは画像コピーに対応していません');
+  }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('画像の読み込みに失敗しました（外部URLの場合はCORS制限の可能性があります）'));
+    img.src = src;
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth || 800;
+  canvas.height = img.naturalHeight || 600;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas初期化に失敗しました');
+  ctx.drawImage(img, 0, 0);
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG変換に失敗しました'))), 'image/png');
+  });
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+}
 
 const COLOR_STYLES: Record<string, string> = {
   red: 'text-rose-400 font-semibold',
@@ -559,16 +629,93 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
   const blocks = folder.guideBlocks ?? [];
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedMd, setCopiedMd] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceTargetIdRef = useRef<string | null>(null);
+  const blocksRef = useRef(blocks);
+  blocksRef.current = blocks;
 
-  const addBlock = (block: GuideBlock) => {
-    onUpdateBlocks([...blocks, block]);
-  };
+  const addBlock = useCallback(
+    (block: GuideBlock) => {
+      onUpdateBlocks([...blocksRef.current, block]);
+    },
+    [onUpdateBlocks]
+  );
 
-  const updateBlock = (id: string, patch: Partial<GuideBlock>) => {
-    onUpdateBlocks(
-      blocks.map((b) => (b.id === id ? ({ ...b, ...patch } as GuideBlock) : b))
-    );
-  };
+  const updateBlock = useCallback(
+    (id: string, patch: Partial<GuideBlock>) => {
+      onUpdateBlocks(
+        blocksRef.current.map((b) => (b.id === id ? ({ ...b, ...patch } as GuideBlock) : b))
+      );
+    },
+    [onUpdateBlocks]
+  );
+
+  const importImageFiles = useCallback(
+    async (files: File[], replaceBlockId?: string) => {
+      const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+      if (imageFiles.length === 0) {
+        onNotify('PNG / JPG / WebP / SVG などの画像ファイルを選択してください');
+        return;
+      }
+      try {
+        if (replaceBlockId) {
+          const file = imageFiles[0];
+          const src = await fileToOptimizedDataUrl(file);
+          updateBlock(replaceBlockId, {
+            src,
+            name: file.name || '外部画像',
+          });
+          onNotify(`画像を差し替えました（${file.name || '外部画像'}）`);
+          return;
+        }
+        const newBlocks: GuideBlock[] = [];
+        for (const file of imageFiles) {
+          const src = await fileToOptimizedDataUrl(file);
+          newBlocks.push({
+            id: uid('blk'),
+            type: 'image',
+            src,
+            name: file.name || '貼り付け画像',
+            caption: '',
+          });
+        }
+        onUpdateBlocks([...blocksRef.current, ...newBlocks]);
+        onNotify(
+          newBlocks.length === 1
+            ? `外部画像「${newBlocks[0].type === 'image' ? newBlocks[0].name : ''}」を追加しました`
+            : `外部画像を${newBlocks.length}枚インポートしました`
+        );
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : '画像のインポートに失敗しました');
+      }
+    },
+    [onNotify, onUpdateBlocks, updateBlock]
+  );
+
+  // Support Ctrl+V pasting screenshots / copied images directly into the guide
+  useEffect(() => {
+    if (readOnly) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles: File[] = [];
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) imageFiles.push(file);
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        void importImageFiles(imageFiles);
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [importImageFiles, readOnly]);
 
   const deleteBlock = (id: string) => {
     onUpdateBlocks(blocks.filter((b) => b.id !== id));
@@ -620,6 +767,12 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
       } else if (b.type === 'diagram') {
         const s = folder.slides.find((sl) => sl.id === b.slideId);
         lines.push(`> [攻略図: ${s?.title ?? '未選択'}]${b.caption ? ` ${b.caption}` : ''}`, '');
+      } else if (b.type === 'image') {
+        if (b.src.startsWith('http://') || b.src.startsWith('https://')) {
+          lines.push(`![${b.caption || b.name || '外部図'}](${b.src})`, '');
+        } else {
+          lines.push(`> [外部画像: ${b.name || '画像'}]${b.caption ? ` ${b.caption}` : ''}`, '');
+        }
       } else if (b.type === 'macro') {
         lines.push(`### ${b.title || 'マクロ'}`, '```', b.content, '```', '');
       } else if (b.type === 'callout') {
@@ -634,7 +787,72 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden bg-[#0b0f17]">
+    <div
+      className="relative flex min-h-0 flex-1 overflow-hidden bg-[#0b0f17]"
+      onDragOver={(e) => {
+        if (readOnly) return;
+        if (Array.from(e.dataTransfer.types).includes('Files')) {
+          e.preventDefault();
+          setIsDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragOver(false);
+      }}
+      onDrop={(e) => {
+        if (readOnly) return;
+        e.preventDefault();
+        setIsDragOver(false);
+        const files = Array.from(e.dataTransfer.files);
+        if (files.length > 0) {
+          void importImageFiles(files);
+        }
+      }}
+    >
+      {/* Hidden File Inputs for External Image Import / Replace */}
+      {!readOnly && (
+        <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              if (files.length > 0) void importImageFiles(files);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={replaceInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              const targetId = replaceTargetIdRef.current;
+              if (files.length > 0 && targetId) {
+                void importImageFiles(files, targetId);
+              }
+              replaceTargetIdRef.current = null;
+              e.target.value = '';
+            }}
+          />
+        </>
+      )}
+
+      {/* Drag & Drop Overlay */}
+      {isDragOver && !readOnly && (
+        <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-indigo-950/75 backdrop-blur-xs">
+          <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-indigo-400 bg-[#111622]/95 px-10 py-8 text-center shadow-2xl">
+            <Upload className="h-10 w-10 text-indigo-300" />
+            <p className="text-base font-bold text-white">ここに画像をドロップして攻略まとめに追加</p>
+            <p className="text-xs text-slate-300">PNG / JPG / WebP / SVG 対応（複数枚同時OK）</p>
+          </div>
+        </div>
+      )}
+
       {/* Left Sidebar: Quick Insert Diagrams & Blocks (Edit Mode Only) */}
       {!readOnly && (
         <aside className="flex h-full w-72 shrink-0 flex-col border-r border-slate-800/90 bg-[#111622] text-xs">
@@ -693,7 +911,34 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
                 <Lightbulb className="h-3.5 w-3.5 text-amber-400" />
                 ポイント枠
               </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/10 px-2.5 py-2 font-medium text-sky-200 transition hover:border-sky-400 hover:bg-sky-500/20"
+              >
+                <ImagePlus className="h-3.5 w-3.5 text-sky-400" />
+                外部画像
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  addBlock({
+                    id: uid('blk'),
+                    type: 'image',
+                    src: '',
+                    name: '外部画像',
+                    caption: '',
+                  })
+                }
+                className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2.5 py-2 text-slate-200 transition hover:border-sky-500/60 hover:bg-slate-800"
+              >
+                <Link2 className="h-3.5 w-3.5 text-sky-400" />
+                画像URL
+              </button>
             </div>
+            <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
+              ※ PCからのドラッグ＆ドロップや、スクショの <kbd className="rounded bg-slate-800 px-1 py-0.5 font-mono text-slate-300">Ctrl+V</kbd> 直接貼り付けにも対応
+            </p>
           </div>
 
           {/* Instant Diagram Embed Palette */}
@@ -952,6 +1197,178 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
                           />
                         )}
                       </div>
+                    );
+                  })()}
+
+                  {/* EXTERNAL IMPORTED IMAGE BLOCK */}
+                  {block.type === 'image' && (() => {
+                    const widthPct = Math.min(100, Math.max(25, block.widthPercent ?? 85));
+                    return (
+                    <div className="space-y-2.5">
+                      {!readOnly && (
+                        <div className="flex flex-wrap items-center gap-2 pr-20">
+                          <span className="flex items-center gap-1 text-[11px] font-semibold text-sky-300">
+                            <ImagePlus className="h-3.5 w-3.5" />
+                            外部画像:
+                          </span>
+                          <input
+                            type="text"
+                            value={block.name}
+                            onChange={(e) => updateBlock(block.id, { name: e.target.value })}
+                            placeholder="図のタイトル"
+                            className="w-36 rounded-md border border-slate-800 bg-[#0b0f17] px-2 py-0.5 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              replaceTargetIdRef.current = block.id;
+                              replaceInputRef.current?.click();
+                            }}
+                            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 transition hover:bg-slate-700"
+                          >
+                            <Upload className="h-3 w-3 text-sky-400" />
+                            <span>変更</span>
+                          </button>
+
+                          {block.src && (
+                            <div className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2 py-0.5">
+                              <span className="text-[10px] text-slate-400">サイズ</span>
+                              {(
+                                [
+                                  { label: '小', val: 40 },
+                                  { label: '中', val: 70 },
+                                  { label: '大', val: 100 },
+                                ] as const
+                              ).map((preset) => (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  onClick={() =>
+                                    updateBlock(block.id, { widthPercent: preset.val })
+                                  }
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                                    widthPct === preset.val
+                                      ? 'bg-sky-500/25 text-sky-200'
+                                      : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              ))}
+                              <input
+                                type="range"
+                                min={25}
+                                max={100}
+                                step={5}
+                                value={widthPct}
+                                onChange={(e) =>
+                                  updateBlock(block.id, { widthPercent: Number(e.target.value) })
+                                }
+                                title={`表示幅: ${widthPct}%`}
+                                className="h-1.5 w-16 cursor-pointer accent-sky-400"
+                              />
+                              <span className="w-7 text-right font-mono text-[10px] text-slate-300">
+                                {widthPct}%
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {block.src ? (
+                        <div className="flex flex-col items-center">
+                          <div
+                            style={{ width: `${widthPct}%` }}
+                            className="max-w-full overflow-hidden rounded-xl border border-slate-800 bg-[#0b0f17] transition-[width] duration-150"
+                          >
+                            <div className="flex items-center justify-center bg-[#090d14] p-2">
+                              <img
+                                src={block.src}
+                                alt={block.caption || block.name || '外部画像'}
+                                className="h-auto w-full rounded object-contain"
+                              />
+                            </div>
+                            <div className="flex items-center justify-between border-t border-slate-800/90 bg-[#111622] px-3 py-1.5 text-[11px]">
+                              <span className="truncate font-semibold text-slate-300">
+                                {block.name || '外部画像'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await copyImageSrcToClipboard(block.src);
+                                    setCopiedId(block.id);
+                                    window.setTimeout(() => setCopiedId(null), 1600);
+                                    onNotify('画像をクリップボードにコピーしました');
+                                  } catch (err) {
+                                    onNotify(
+                                      err instanceof Error ? err.message : '画像コピーに失敗しました'
+                                    );
+                                  }
+                                }}
+                                className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700"
+                              >
+                                {copiedId === block.id ? (
+                                  <Check className="h-3 w-3 text-emerald-400" />
+                                ) : (
+                                  <ClipboardCopy className="h-3 w-3 text-sky-300" />
+                                )}
+                                <span>{copiedId === block.id ? 'コピー済' : '図をコピー'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : !readOnly ? (
+                        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-700 bg-[#0b0f17] p-6 text-center">
+                          <Upload className="h-7 w-7 text-sky-400/80" />
+                          <div className="space-y-1">
+                            <p className="text-xs font-semibold text-slate-200">
+                              画像ファイルを選ぶか、画像URLを貼り付けてください
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              PNG / JPG / WebP / SVG 対応（ドラッグ＆ドロップ・Ctrl+Vも可）
+                            </p>
+                          </div>
+                          <div className="flex w-full max-w-md items-center gap-2">
+                            <input
+                              type="url"
+                              value={block.src}
+                              onChange={(e) => updateBlock(block.id, { src: e.target.value })}
+                              placeholder="https://example.com/diagram.png"
+                              className="flex-1 rounded-md border border-slate-700 bg-[#111622] px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:border-sky-500 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                replaceTargetIdRef.current = block.id;
+                                replaceInputRef.current?.click();
+                              }}
+                              className="shrink-0 rounded-md bg-sky-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-sky-400"
+                            >
+                              ファイルから選ぶ
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">
+                          （画像未設定）
+                        </div>
+                      )}
+
+                      {readOnly ? (
+                        block.caption && (
+                          <p className="text-center text-xs text-slate-400">{block.caption}</p>
+                        )
+                      ) : (
+                        <input
+                          type="text"
+                          value={block.caption}
+                          onChange={(e) => updateBlock(block.id, { caption: e.target.value })}
+                          placeholder="図のキャプション・一言解説（任意）"
+                          className="w-full rounded-md border border-slate-800 bg-[#0b0f17] px-3 py-1.5 text-center text-xs text-slate-300 placeholder-slate-600 focus:border-sky-500 focus:outline-none"
+                        />
+                      )}
+                    </div>
                     );
                   })()}
 
