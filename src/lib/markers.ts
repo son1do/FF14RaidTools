@@ -1,4 +1,4 @@
-import { DiceNumber, TargetMarkerKind } from '../types/raid';
+import { DebuffKind, DiceNumber, TargetMarkerKind } from '../types/raid';
 
 export interface TargetMarkerMeta {
   kind: TargetMarkerKind;
@@ -37,6 +37,38 @@ export const TARGET_MARKER_MAP: Record<TargetMarkerKind, TargetMarkerMeta> = TAR
 );
 
 export const DICE_NUMBERS: DiceNumber[] = [1, 2, 3, 4, 5, 6, 7, 8];
+
+export interface DebuffMeta {
+  kind: DebuffKind;
+  label: string;
+  short: string;
+  bg: string;
+  border: string;
+  fg: string;
+}
+
+export const DEBUFFS: DebuffMeta[] = [
+  { kind: 'fire', label: '炎 (ヒート)', short: '炎', bg: '#7c2d12', border: '#f97316', fg: '#fed7aa' },
+  { kind: 'ice', label: '氷 (凍結)', short: '氷', bg: '#0c4a6e', border: '#38bdf8', fg: '#e0f2fe' },
+  { kind: 'thunder', label: '雷 (帯電)', short: '雷', bg: '#4c1d95', border: '#a855f7', fg: '#f3e8ff' },
+  { kind: 'poison', label: '毒 (猛毒)', short: '毒', bg: '#14532d', border: '#22c55e', fg: '#dcfce7' },
+  { kind: 'chain', label: '鎖デバフ', short: '鎖', bg: '#581c87', border: '#e879f9', fg: '#fae8ff' },
+  { kind: 'fast', label: '早 (短秒)', short: '早', bg: '#7f1d1d', border: '#f87171', fg: '#fef08a' },
+  { kind: 'slow', label: '遅 (長秒)', short: '遅', bg: '#1e3a8a', border: '#60a5fa', fg: '#dbeafe' },
+  { kind: 'plus', label: '＋極 (プラス)', short: '＋', bg: '#9a3412', border: '#fb923c', fg: '#ffffff' },
+  { kind: 'minus', label: '−極 (マイナス)', short: '−', bg: '#1d4ed8', border: '#60a5fa', fg: '#ffffff' },
+  { kind: 'light', label: '光 (白)', short: '光', bg: '#713f12', border: '#fde047', fg: '#fef9c3' },
+  { kind: 'dark', label: '闇 (黒)', short: '闇', bg: '#1e1b4b', border: '#818cf8', fg: '#e0e7ff' },
+  { kind: 'vuln', label: '被ダメ上昇', short: '被', bg: '#7f1d1d', border: '#ef4444', fg: '#fecaca' },
+];
+
+export const DEBUFF_MAP: Record<DebuffKind, DebuffMeta> = DEBUFFS.reduce(
+  (acc, item) => {
+    acc[item.kind] = item;
+    return acc;
+  },
+  {} as Record<DebuffKind, DebuffMeta>
+);
 
 /**
  * FF14 Limit Cut / Dice colors: odd = blue, even = red

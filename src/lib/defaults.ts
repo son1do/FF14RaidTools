@@ -3,6 +3,7 @@ import {
   BoardObject,
   CANVAS_CENTER,
   ContentCategory,
+  DebuffKind,
   DiceNumber,
   JobCode,
   MechanicKind,
@@ -514,6 +515,43 @@ export function createCustomImageObject(
     rotation: 0,
     opacity: 1,
     size: 48,
+  };
+}
+
+export function createCastbarObject(
+  skillName = '詠唱：ギミック名',
+  x = CANVAS_CENTER,
+  y = 110
+): BoardObject {
+  return {
+    id: uid('obj'),
+    type: 'castbar',
+    skillName,
+    progress: 0.65,
+    width: 240,
+    color: '#f59e0b',
+    x,
+    y,
+    rotation: 0,
+    opacity: 0.96,
+  };
+}
+
+export function createDebuffObject(
+  debuffKind: DebuffKind,
+  x = CANVAS_CENTER,
+  y = CANVAS_CENTER
+): BoardObject {
+  return {
+    id: uid('obj'),
+    type: 'debuff',
+    debuffKind,
+    size: 30,
+    timerText: debuffKind === 'fast' ? '10' : debuffKind === 'slow' ? '24' : '',
+    x,
+    y,
+    rotation: 0,
+    opacity: 1,
   };
 }
 

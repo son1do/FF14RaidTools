@@ -14,7 +14,7 @@ import {
 } from '../types/raid';
 import { createArrowObject, createPenObject, createTextObject, uid } from '../lib/defaults';
 import { getJobIconUrl } from '../lib/jobs';
-import { getDiceStyle, TARGET_MARKER_MAP } from '../lib/markers';
+import { DEBUFF_MAP, getDiceStyle, TARGET_MARKER_MAP } from '../lib/markers';
 
 interface RaidCanvasProps {
   svgRef: React.RefObject<SVGSVGElement | null>;
@@ -133,8 +133,11 @@ function getRotateHandleDistance(obj: BoardObject): number {
       return obj.size + 24;
     case 'marker':
     case 'dice':
+    case 'debuff':
     case 'image':
       return obj.size + 24;
+    case 'castbar':
+      return 44;
     default:
       return 48;
   }
@@ -1640,6 +1643,122 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
           </g>
         )}
 
+        {obj.type === 'castbar' && (() => {
+          const w = obj.width;
+          const h = 42;
+          const barW = Math.max(40, w - 24);
+          const fillW = Math.max(4, barW * Math.min(1, Math.max(0, obj.progress)));
+          return (
+            <g transform={`rotate(${-obj.rotation})`} filter="url(#ff14-glow)">
+              {/* Outer dark FF14 HUD frame */}
+              <rect
+                x={-w / 2}
+                y={-h / 2}
+                width={w}
+                height={h}
+                rx={7}
+                fill="rgba(11, 15, 23, 0.9)"
+                stroke="rgba(251, 191, 36, 0.55)"
+                strokeWidth={1.6}
+              />
+              {/* Left diamond cast emblem */}
+              <polygon
+                points={`${-w / 2 + 16},${-h / 2 + 12} ${-w / 2 + 21},${-h / 2 + 17} ${-w / 2 + 16},${-h / 2 + 22} ${-w / 2 + 11},${-h / 2 + 17}`}
+                fill={obj.color}
+                stroke="#fef08a"
+                strokeWidth={1}
+              />
+              {/* Skill name */}
+              <text
+                x={-w / 2 + 28}
+                y={-h / 2 + 17}
+                dominantBaseline="central"
+                fill="#fef9c3"
+                fontSize={12.5}
+                fontWeight="800"
+              >
+                {obj.skillName}
+              </text>
+              {/* Progress bar track */}
+              <rect
+                x={-barW / 2}
+                y={h / 2 - 13}
+                width={barW}
+                height={7}
+                rx={3.5}
+                fill="#1e293b"
+                stroke="rgba(148, 163, 184, 0.35)"
+                strokeWidth={1}
+              />
+              {/* Progress bar fill */}
+              <rect
+                x={-barW / 2}
+                y={h / 2 - 13}
+                width={fillW}
+                height={7}
+                rx={3.5}
+                fill={obj.color}
+              />
+              {/* Bright leading edge */}
+              <rect
+                x={-barW / 2 + fillW - 3}
+                y={h / 2 - 14}
+                width={4}
+                height={9}
+                rx={2}
+                fill="#ffffff"
+              />
+            </g>
+          );
+        })()}
+
+        {obj.type === 'debuff' && (() => {
+          const meta = DEBUFF_MAP[obj.debuffKind];
+          const s = obj.size;
+          const hw = s * 0.48;
+          const hh = s * 0.54;
+          // FF14 iconic downward-pointing debuff frame
+          const framePath = `M ${-hw} ${-hh} L ${hw} ${-hh} L ${hw} ${hh * 0.48} L 0 ${hh} L ${-hw} ${hh * 0.48} Z`;
+          return (
+            <g transform={`rotate(${-obj.rotation})`} filter="url(#ff14-glow)">
+              <path
+                d={framePath}
+                fill={meta.bg}
+                stroke={meta.border}
+                strokeWidth={2.2}
+                strokeLinejoin="round"
+              />
+              <text
+                x={0}
+                y={-hh * 0.08}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill={meta.fg}
+                fontSize={Math.max(12, s * 0.48)}
+                fontWeight="900"
+              >
+                {meta.short}
+              </text>
+              {obj.timerText && (
+                <text
+                  x={0}
+                  y={hh + 8}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#ffffff"
+                  stroke="#0f172a"
+                  strokeWidth={3.2}
+                  paintOrder="stroke"
+                  fontSize={Math.max(10, s * 0.36)}
+                  fontWeight="900"
+                >
+                  {obj.timerText}
+                </text>
+              )}
+            </g>
+          );
+        })()}
+
         {obj.type === 'pen' && (
           <g>
             {/* Invisible thicker hitbox for easy clicking */}
@@ -1755,7 +1874,9 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
     role: 9,
     marker: 9.5,
     dice: 9.6,
+    debuff: 9.7,
     pen: 9.8,
+    castbar: 9.9,
     text: 10,
   };
   const sortedObjects = [...objects]

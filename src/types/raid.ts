@@ -67,6 +67,20 @@ export type TargetMarkerKind =
 
 export type DiceNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
+export type DebuffKind =
+  | 'fire'
+  | 'ice'
+  | 'thunder'
+  | 'poison'
+  | 'chain'
+  | 'fast'
+  | 'slow'
+  | 'plus'
+  | 'minus'
+  | 'light'
+  | 'dark'
+  | 'vuln';
+
 export interface BaseObject {
   id: string;
   x: number;
@@ -206,6 +220,21 @@ export interface PenObject extends BaseObject {
   strokeWidth: number;
 }
 
+export interface CastbarObject extends BaseObject {
+  type: 'castbar';
+  skillName: string;
+  progress: number; // 0 to 1
+  width: number;
+  color: string;
+}
+
+export interface DebuffObject extends BaseObject {
+  type: 'debuff';
+  debuffKind: DebuffKind;
+  size: number;
+  timerText?: string;
+}
+
 export interface TextObject extends BaseObject {
   type: 'text';
   text: string;
@@ -229,6 +258,8 @@ export type BoardObject =
   | TargetMarkerObject
   | DiceObject
   | CustomImageObject
+  | CastbarObject
+  | DebuffObject
   | PenObject
   | TextObject;
 

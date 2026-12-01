@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { ArenaConfig, BoardObject, JobCode, LineStrokeStyle } from '../types/raid';
 import { JOB_MAP, JobBadgeIcon, JOBS } from '../lib/jobs';
-import { TARGET_MARKER_MAP } from '../lib/markers';
+import { DEBUFF_MAP, TARGET_MARKER_MAP } from '../lib/markers';
 import { AlignKind } from '../lib/presetsAndMacro';
 
 interface InspectorPanelProps {
@@ -95,6 +95,10 @@ function getLayerDisplayName(obj: BoardObject): string {
       return `サイコロ ${obj.value}`;
     case 'image':
       return `画像: ${obj.label || 'カスタム'}`;
+    case 'castbar':
+      return `詠唱: ${obj.skillName.slice(0, 10)}`;
+    case 'debuff':
+      return `デバフ: ${DEBUFF_MAP[obj.debuffKind].label}`;
     case 'pen':
       return 'ペン描画';
     case 'text':
@@ -745,6 +749,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               obj.type === 'waymark' ||
               obj.type === 'marker' ||
               obj.type === 'dice' ||
+              obj.type === 'debuff' ||
               obj.type === 'image') && (
               <div className="mb-3">
                 <div className="mb-1 flex justify-between text-[11px] text-slate-400">
@@ -963,6 +968,69 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     value={obj.strokeWidth}
                     onChange={(e) =>
                       update({ strokeWidth: Number(e.target.value) } as Partial<BoardObject>)
+                    }
+                    className="w-full accent-indigo-500"
+                  />
+                </div>
+              </>
+            )}
+
+            {obj.type === 'debuff' && (
+              <div className="mb-3">
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  残り秒数表示（例: 10, 24 / 空欄で非表示）
+                </label>
+                <input
+                  type="text"
+                  value={obj.timerText ?? ''}
+                  onChange={(e) => update({ timerText: e.target.value } as Partial<BoardObject>)}
+                  placeholder="例: 12"
+                  className="w-full rounded border border-slate-800 bg-[#0b0f17] px-2 py-1 font-mono text-slate-200"
+                />
+              </div>
+            )}
+
+            {obj.type === 'castbar' && (
+              <>
+                <div className="mb-3">
+                  <label className="mb-1 block text-[11px] text-slate-400">詠唱技名</label>
+                  <input
+                    type="text"
+                    value={obj.skillName}
+                    onChange={(e) => update({ skillName: e.target.value } as Partial<BoardObject>)}
+                    className="w-full rounded border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-slate-100"
+                  />
+                </div>
+                <div className="mb-3">
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>詠唱ゲージ進捗</span>
+                    <span className="font-mono text-slate-300">{Math.round(obj.progress * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={1}
+                    step={0.05}
+                    value={obj.progress}
+                    onChange={(e) =>
+                      update({ progress: Number(e.target.value) } as Partial<BoardObject>)
+                    }
+                    className="w-full accent-indigo-500"
+                  />
+                </div>
+                <div className="mb-3">
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>バーの横幅</span>
+                    <span className="font-mono text-slate-300">{obj.width}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={160}
+                    max={420}
+                    step={10}
+                    value={obj.width}
+                    onChange={(e) =>
+                      update({ width: Number(e.target.value) } as Partial<BoardObject>)
                     }
                     className="w-full accent-indigo-500"
                   />

@@ -44,7 +44,9 @@ import {
   createAoeSafe,
   createArrowObject,
   createBossObject,
+  createCastbarObject,
   createCustomImageObject,
+  createDebuffObject,
   createDiceObject,
   createJobObject,
   createMechanicObject,
@@ -61,6 +63,7 @@ import {
   JOBS,
 } from '../lib/jobs';
 import {
+  DEBUFFS,
   DICE_NUMBERS,
   fileToCompactDataUrl,
   getDiceStyle,
@@ -503,10 +506,10 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                   </section>
                 )}
 
-                {matches('矢印 線 テザー テキスト 注釈 line arrow tether text') && (
+                {matches('矢印 線 テザー テキスト 注釈 詠唱 バー castbar line arrow tether text') && (
                   <section>
                     <h3 className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                      線・矢印・テキスト
+                      線・矢印・詠唱・テキスト
                     </h3>
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
@@ -547,11 +550,21 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                       </button>
                       <button
                         type="button"
+                        onClick={() =>
+                          onAddObject(createCastbarObject('詠唱：ギミック名', 400, 110 + jitter()))
+                        }
+                        className="flex items-center gap-1.5 rounded-md border border-amber-500/35 bg-amber-500/12 px-2.5 py-2 text-amber-200 transition hover:bg-amber-500/22"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                        ボス詠唱バー
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onAddObject(createTextObject(400 + jitter(), 220 + jitter()))}
-                        className="col-span-2 flex items-center justify-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2.5 py-2 text-slate-200 transition hover:border-sky-500/60 hover:bg-slate-800"
+                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2.5 py-2 text-slate-200 transition hover:border-sky-500/60 hover:bg-slate-800"
                       >
                         <Type className="h-3.5 w-3.5 text-slate-300" />
-                        テキスト注釈
+                        テキスト
                       </button>
                     </div>
                   </section>
@@ -645,6 +658,38 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                           </button>
                         );
                       })}
+                    </div>
+                  </section>
+                )}
+
+                {matches('デバフ 炎 氷 雷 毒 鎖 早 遅 プラス マイナス 光 闇 被ダメ debuff') && (
+                  <section>
+                    <h3 className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                      FF14 デバフアイコン (12種)
+                    </h3>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {DEBUFFS.filter((d) => matches(`${d.label} ${d.kind} デバフ debuff`)).map(
+                        (d) => (
+                          <button
+                            key={d.kind}
+                            type="button"
+                            title={d.label}
+                            onClick={() =>
+                              onAddObject(
+                                createDebuffObject(d.kind, 400 + jitter(), 400 + jitter())
+                              )
+                            }
+                            className="flex h-9 flex-col items-center justify-center rounded-b-lg rounded-t-xs border-2 text-xs font-black transition hover:brightness-125 active:scale-95"
+                            style={{
+                              backgroundColor: d.bg,
+                              borderColor: d.border,
+                              color: d.fg,
+                            }}
+                          >
+                            {d.short}
+                          </button>
+                        )
+                      )}
                     </div>
                   </section>
                 )}
