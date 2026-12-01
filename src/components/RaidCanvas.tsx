@@ -26,6 +26,7 @@ interface RaidCanvasProps {
   selectedId: string | null;
   snapToGrid: boolean;
   zoom: number;
+  readOnly?: boolean;
   activeTool: EditorTool;
   lineToolStyle: 'arrow' | 'line' | 'tether';
   penColor: string;
@@ -134,6 +135,7 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   selectedId,
   snapToGrid,
   zoom,
+  readOnly = false,
   activeTool,
   lineToolStyle,
   penColor,
@@ -170,7 +172,7 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   };
 
   const handlePointerDownObject = (e: React.PointerEvent<SVGGElement>, obj: BoardObject) => {
-    if (activeTool !== 'select') return;
+    if (readOnly || activeTool !== 'select') return;
     e.stopPropagation();
     onSelect(obj.id);
     if (obj.locked) return;
@@ -191,6 +193,7 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   };
 
   const handlePointerDownCanvas = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (readOnly) return;
     const pt = getSvgCoords(e);
     if (activeTool === 'select') {
       onSelect(null);

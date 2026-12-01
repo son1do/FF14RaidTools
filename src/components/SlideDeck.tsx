@@ -18,6 +18,7 @@ interface SlideDeckProps {
   activeFolder: RaidContentFolder;
   slides: Slide[];
   activeSlideId: string;
+  readOnly?: boolean;
   onSelectFolder: (folderId: string) => void;
   onOpenFolderModal: () => void;
   onSelectSlide: (id: string) => void;
@@ -33,6 +34,7 @@ export const SlideDeck: React.FC<SlideDeckProps> = ({
   activeFolder,
   slides,
   activeSlideId,
+  readOnly = false,
   onSelectFolder,
   onOpenFolderModal,
   onSelectSlide,
@@ -85,35 +87,47 @@ export const SlideDeck: React.FC<SlideDeckProps> = ({
             );
           })}
 
-          <button
-            type="button"
-            onClick={onOpenFolderModal}
-            title="新しいコンテンツフォルダの作成・管理"
-            className="flex shrink-0 items-center gap-1 rounded-md border border-dashed border-slate-700 px-2 py-1 text-[11px] text-slate-400 transition hover:border-indigo-500/60 hover:bg-slate-800/70 hover:text-indigo-200"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            <span>フォルダ管理</span>
-            <Settings2 className="h-3 w-3 opacity-60" />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={onOpenFolderModal}
+              title="新しいコンテンツフォルダの作成・管理"
+              className="flex shrink-0 items-center gap-1 rounded-md border border-dashed border-slate-700 px-2 py-1 text-[11px] text-slate-400 transition hover:border-indigo-500/60 hover:bg-slate-800/70 hover:text-indigo-200"
+            >
+              <FolderPlus className="h-3.5 w-3.5" />
+              <span>フォルダ管理</span>
+              <Settings2 className="h-3 w-3 opacity-60" />
+            </button>
+          )}
         </div>
 
         {/* Right: Active Phase Title & Notes inline */}
         {activeSlide && (
           <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
-            <input
-              type="text"
-              value={activeSlide.title}
-              onChange={(e) => onUpdateSlideMeta(activeSlide.id, { title: e.target.value })}
-              placeholder="フェーズ名"
-              className="w-40 rounded border border-slate-800 bg-[#0b0f17] px-2 py-1 text-[11px] font-semibold text-indigo-200 focus:border-indigo-500 focus:outline-none"
-            />
-            <input
-              type="text"
-              value={activeSlide.notes}
-              onChange={(e) => onUpdateSlideMeta(activeSlide.id, { notes: e.target.value })}
-              placeholder="ギミック解説メモ..."
-              className="w-60 rounded border border-slate-800 bg-[#0b0f17] px-2 py-1 text-[11px] text-slate-300 placeholder-slate-500 focus:border-indigo-500 focus:outline-none xl:w-72"
-            />
+            {readOnly ? (
+              activeSlide.notes && (
+                <span className="max-w-[360px] truncate rounded bg-[#0b0f17] px-2.5 py-1 text-[11px] text-slate-300">
+                  {activeSlide.notes}
+                </span>
+              )
+            ) : (
+              <>
+                <input
+                  type="text"
+                  value={activeSlide.title}
+                  onChange={(e) => onUpdateSlideMeta(activeSlide.id, { title: e.target.value })}
+                  placeholder="フェーズ名"
+                  className="w-40 rounded border border-slate-800 bg-[#0b0f17] px-2 py-1 text-[11px] font-semibold text-indigo-200 focus:border-indigo-500 focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={activeSlide.notes}
+                  onChange={(e) => onUpdateSlideMeta(activeSlide.id, { notes: e.target.value })}
+                  placeholder="ギミック解説メモ..."
+                  className="w-60 rounded border border-slate-800 bg-[#0b0f17] px-2 py-1 text-[11px] text-slate-300 placeholder-slate-500 focus:border-indigo-500 focus:outline-none xl:w-72"
+                />
+              </>
+            )}
           </div>
         )}
       </div>
@@ -173,73 +187,77 @@ export const SlideDeck: React.FC<SlideDeckProps> = ({
                 </span>
 
                 {/* Mini Actions on hover or when active */}
-                <div
-                  className={`flex items-center gap-0.5 transition ${
-                    isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onMoveSlide(slide.id, -1);
-                    }}
-                    disabled={idx === 0}
-                    className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-25"
-                    title="左へ移動"
+                {!readOnly && (
+                  <div
+                    className={`flex items-center gap-0.5 transition ${
+                      isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    }`}
                   >
-                    <ChevronLeft className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onMoveSlide(slide.id, 1);
-                    }}
-                    disabled={idx === slides.length - 1}
-                    className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-25"
-                    title="右へ移動"
-                  >
-                    <ChevronRight className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDuplicateSlide(slide.id);
-                    }}
-                    className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white"
-                    title="このフェーズを複製"
-                  >
-                    <Copy className="h-3 w-3" />
-                  </button>
-                  {slides.length > 1 && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onDeleteSlide(slide.id);
+                        onMoveSlide(slide.id, -1);
                       }}
-                      className="rounded p-0.5 text-red-400 hover:bg-red-500/20"
-                      title="削除"
+                      disabled={idx === 0}
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-25"
+                      title="左へ移動"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <ChevronLeft className="h-3 w-3" />
                     </button>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onMoveSlide(slide.id, 1);
+                      }}
+                      disabled={idx === slides.length - 1}
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-25"
+                      title="右へ移動"
+                    >
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDuplicateSlide(slide.id);
+                      }}
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white"
+                      title="このフェーズを複製"
+                    >
+                      <Copy className="h-3 w-3" />
+                    </button>
+                    {slides.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteSlide(slide.id);
+                        }}
+                        className="rounded p-0.5 text-red-400 hover:bg-red-500/20"
+                        title="削除"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
 
-          <button
-            type="button"
-            onClick={onAddSlide}
-            title="フェーズを追加"
-            aria-label="フェーズを追加"
-            className="flex shrink-0 items-center justify-center rounded-md border border-dashed border-slate-700 p-1.5 text-slate-300 transition hover:border-amber-500/60 hover:bg-slate-800/70 hover:text-amber-200"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={onAddSlide}
+              title="フェーズを追加"
+              aria-label="フェーズを追加"
+              className="flex shrink-0 items-center justify-center rounded-md border border-dashed border-slate-700 p-1.5 text-slate-300 transition hover:border-amber-500/60 hover:bg-slate-800/70 hover:text-amber-200"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
     </div>

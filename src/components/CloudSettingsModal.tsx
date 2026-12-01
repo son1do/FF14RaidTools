@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Check, Cloud, Copy, Database, Link2, User, X } from 'lucide-react';
+import { Check, Cloud, Copy, Database, Eye, Link2, User, X } from 'lucide-react';
 import {
+  buildRoomShareUrl,
   getSupabaseCredentials,
   saveSupabaseCredentials,
   UserProfile,
@@ -45,16 +46,24 @@ export const CloudSettingsModal: React.FC<CloudSettingsModalProps> = ({
   const [url, setUrl] = useState(existingCreds?.url ?? '');
   const [anonKey, setAnonKey] = useState(existingCreds?.anonKey ?? '');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedViewLink, setCopiedViewLink] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
 
   if (!isOpen) return null;
 
-  const shareUrl = window.location.href;
+  const editShareUrl = buildRoomShareUrl(roomId, false);
+  const viewShareUrl = buildRoomShareUrl(roomId, true);
 
   const handleCopyLink = async () => {
-    await navigator.clipboard.writeText(shareUrl);
+    await navigator.clipboard.writeText(editShareUrl);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 1800);
+  };
+
+  const handleCopyViewLink = async () => {
+    await navigator.clipboard.writeText(viewShareUrl);
+    setCopiedViewLink(true);
+    setTimeout(() => setCopiedViewLink(false), 1800);
   };
 
   const handleCopySql = async () => {
@@ -109,11 +118,11 @@ export const CloudSettingsModal: React.FC<CloudSettingsModalProps> = ({
               {syncMode === 'supabase' ? 'Supabase クラウド同期中' : 'ローカル同期モード'}
             </span>
           </div>
-          <div className="flex gap-2">
+          <div className="mb-2 flex gap-2">
             <input
               type="text"
               readOnly
-              value={shareUrl}
+              value={editShareUrl}
               className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-300"
             />
             <button
@@ -122,8 +131,32 @@ export const CloudSettingsModal: React.FC<CloudSettingsModalProps> = ({
               className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-amber-400"
             >
               {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedLink ? 'コピー済' : 'コピー'}
+              {copiedLink ? 'コピー済' : '編集用コピー'}
             </button>
+          </div>
+
+          {/* Read-only Share URL */}
+          <div className="mt-2.5 border-t border-slate-800 pt-2.5">
+            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-sky-300">
+              <Eye className="h-3.5 w-3.5" />
+              <span>閲覧専用リンク（野良PT募集・外部共有向け／誤編集を防止）</span>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                readOnly
+                value={viewShareUrl}
+                className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-300"
+              />
+              <button
+                type="button"
+                onClick={handleCopyViewLink}
+                className="flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-sky-400"
+              >
+                {copiedViewLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedViewLink ? 'コピー済' : '閲覧用コピー'}
+              </button>
+            </div>
           </div>
           {syncMode === 'local' && (
             <p className="mt-2 text-[11px] text-slate-400">

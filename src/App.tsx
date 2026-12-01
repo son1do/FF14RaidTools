@@ -5,6 +5,7 @@ import {
   ClipboardCopy,
   Cloud,
   Download,
+  Eye,
   FileJson,
   FolderOpen,
   Image as ImageIcon,
@@ -12,6 +13,8 @@ import {
   Swords,
   Wifi,
   WifiOff,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   ArenaConfig,
@@ -43,6 +46,7 @@ import {
 import {
   getOrCreateUserProfile,
   getRoomIdFromUrl,
+  isReadOnlyFromUrl,
   RoomSyncClient,
   saveUserProfile,
   UserProfile,
@@ -70,6 +74,7 @@ const MAX_HISTORY = 40;
 
 export const App: React.FC = () => {
   const [roomId] = useState<string>(() => getRoomIdFromUrl());
+  const [isReadOnly] = useState<boolean>(() => isReadOnlyFromUrl());
   const [user, setUser] = useState<UserProfile>(() => getOrCreateUserProfile());
   const [project, setProject] = useState<RaidProject>(() => createInitialProject(roomId));
   const [activeFolderId, setActiveFolderId] = useState<string>(() => project.folders[0].id);
@@ -216,6 +221,7 @@ export const App: React.FC = () => {
 
   const commitProject = useCallback(
     (updater: (prev: RaidProject) => RaidProject, recordHistory = true) => {
+      if (isReadOnly) return;
       setProject((prev) => {
         const next = {
           ...updater(prev),
@@ -619,6 +625,7 @@ export const App: React.FC = () => {
 
   // Keyboard shortcuts
   useEffect(() => {
+    if (isReadOnly) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -718,38 +725,47 @@ export const App: React.FC = () => {
           </div>
 
           {/* Content Folder Switcher Button */}
-          <button
-            type="button"
-            onClick={() => setIsFolderModalOpen(true)}
-            title="コンテンツフォルダの作成・切替・管理"
-            className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#111622] px-2.5 py-1 text-xs text-slate-100 transition hover:border-indigo-500/70 hover:bg-slate-800"
-          >
-            <FolderOpen className="h-3.5 w-3.5 text-indigo-400" />
-            <span
-              className={`rounded px-1.5 py-0.2 text-[10px] font-bold ${
-                CATEGORY_BADGE_STYLES[activeFolder.category]
-              }`}
+          {isReadOnly ? (
+            <div className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-200">
+              <Eye className="h-3.5 w-3.5 text-sky-400" />
+              <span>閲覧専用モード</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsFolderModalOpen(true)}
+              title="コンテンツフォルダの作成・切替・管理"
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#111622] px-2.5 py-1 text-xs text-slate-100 transition hover:border-indigo-500/70 hover:bg-slate-800"
             >
-              {activeFolder.category}
-            </span>
-            <span className="max-w-[140px] truncate font-semibold sm:max-w-[190px]">
-              {activeFolder.name}
-            </span>
-            <span className="hidden text-[10px] text-slate-400 sm:inline">
-              ({activeFolder.slides.length}P)
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-          </button>
+              <FolderOpen className="h-3.5 w-3.5 text-indigo-400" />
+              <span
+                className={`rounded px-1.5 py-0.2 text-[10px] font-bold ${
+                  CATEGORY_BADGE_STYLES[activeFolder.category]
+                }`}
+              >
+                {activeFolder.category}
+              </span>
+              <span className="max-w-[140px] truncate font-semibold sm:max-w-[190px]">
+                {activeFolder.name}
+              </span>
+              <span className="hidden text-[10px] text-slate-400 sm:inline">
+                ({activeFolder.slides.length}P)
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            </button>
+          )}
 
-          <input
-            type="text"
-            value={project.name}
-            onChange={(e) =>
-              commitProject((prev) => ({ ...prev, name: e.target.value }), false)
-            }
-            className="hidden w-40 rounded border border-transparent bg-transparent px-2 py-1 text-xs font-medium text-slate-400 hover:border-slate-800 focus:border-indigo-500 focus:bg-[#0b0f17] focus:text-slate-100 focus:outline-none xl:block"
-            placeholder="ワークスペース名"
-          />
+          {!isReadOnly && (
+            <input
+              type="text"
+              value={project.name}
+              onChange={(e) =>
+                commitProject((prev) => ({ ...prev, name: e.target.value }), false)
+              }
+              className="hidden w-40 rounded border border-transparent bg-transparent px-2 py-1 text-xs font-medium text-slate-400 hover:border-slate-800 focus:border-indigo-500 focus:bg-[#0b0f17] focus:text-slate-100 focus:outline-none xl:block"
+              placeholder="ワークスペース名"
+            />
+          )}
         </div>
 
         {/* Center Export & File Tools */}
@@ -790,33 +806,64 @@ export const App: React.FC = () => {
             <span className="hidden lg:inline">透過PNG</span>
           </button>
 
-          <div className="mx-1 h-4 w-px bg-slate-800" />
+          {!isReadOnly && (
+            <>
+              <div className="mx-1 h-4 w-px bg-slate-800" />
 
-          <button
-            type="button"
-            onClick={handleExportJson}
-            title="全コンテンツフォルダをJSONで保存"
-            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
-          >
-            <FileJson className="h-3.5 w-3.5 text-emerald-400" />
-            <span className="hidden xl:inline">全JSON保存</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => importInputRef.current?.click()}
-            title="JSONファイルを読み込み"
-            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
-          >
-            <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
-            <span className="hidden xl:inline">読込</span>
-          </button>
-          <input
-            ref={importInputRef}
-            type="file"
-            accept="application/json,.json"
-            onChange={handleImportJson}
-            className="hidden"
-          />
+              <button
+                type="button"
+                onClick={handleExportJson}
+                title="全コンテンツフォルダをJSONで保存"
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
+              >
+                <FileJson className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="hidden xl:inline">全JSON保存</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                title="JSONファイルを読み込み"
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
+                <span className="hidden xl:inline">読込</span>
+              </button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleImportJson}
+                className="hidden"
+              />
+            </>
+          )}
+          {isReadOnly && (
+            <div className="ml-1 flex items-center gap-0.5 rounded-md border border-slate-800 bg-[#111622] px-1 py-0.5">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.6, Math.round((z - 0.1) * 10) / 10))}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                title="縮小"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                className="min-w-[38px] text-center font-mono text-[11px] text-slate-300"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(1.6, Math.round((z + 0.1) * 10) / 10))}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                title="拡大"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Right: Peers & Cloud Share */}
@@ -869,37 +916,39 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Top Drawing & Action Toolbar (RaidCanvas style) */}
-      <TopToolbar
-        activeTool={activeTool}
-        lineToolStyle={lineToolStyle}
-        penColor={penColor}
-        penWidth={penWidth}
-        selectedObject={selectedObject}
-        canUndo={historyPast.length > 0}
-        canRedo={historyFuture.length > 0}
-        snapToGrid={snapToGrid}
-        zoom={zoom}
-        onSelectTool={setActiveTool}
-        onChangeLineStyle={setLineToolStyle}
-        onChangePenColor={setPenColor}
-        onChangePenWidth={setPenWidth}
-        onAddShape={(obj) => {
-          handleAddObject(obj);
-          setActiveTool('select');
-        }}
-        onQuickUploadImage={handleQuickUploadImage}
-        onDuplicateSelected={() => selectedId && handleDuplicateObject(selectedId)}
-        onToggleLockSelected={() =>
-          selectedObject &&
-          handleUpdateObject(selectedObject.id, { locked: !selectedObject.locked }, true)
-        }
-        onDeleteSelected={() => selectedId && handleDeleteObject(selectedId)}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onToggleSnap={() => setSnapToGrid((v) => !v)}
-        onChangeZoom={setZoom}
-      />
+      {/* Top Drawing & Action Toolbar (hidden in read-only mode) */}
+      {!isReadOnly && (
+        <TopToolbar
+          activeTool={activeTool}
+          lineToolStyle={lineToolStyle}
+          penColor={penColor}
+          penWidth={penWidth}
+          selectedObject={selectedObject}
+          canUndo={historyPast.length > 0}
+          canRedo={historyFuture.length > 0}
+          snapToGrid={snapToGrid}
+          zoom={zoom}
+          onSelectTool={setActiveTool}
+          onChangeLineStyle={setLineToolStyle}
+          onChangePenColor={setPenColor}
+          onChangePenWidth={setPenWidth}
+          onAddShape={(obj) => {
+            handleAddObject(obj);
+            setActiveTool('select');
+          }}
+          onQuickUploadImage={handleQuickUploadImage}
+          onDuplicateSelected={() => selectedId && handleDuplicateObject(selectedId)}
+          onToggleLockSelected={() =>
+            selectedObject &&
+            handleUpdateObject(selectedObject.id, { locked: !selectedObject.locked }, true)
+          }
+          onDeleteSelected={() => selectedId && handleDeleteObject(selectedId)}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onToggleSnap={() => setSnapToGrid((v) => !v)}
+          onChangeZoom={setZoom}
+        />
+      )}
 
       {/* Content Folders & Phase Switcher Bar (directly under TopToolbar) */}
       <SlideDeck
@@ -907,6 +956,7 @@ export const App: React.FC = () => {
         activeFolder={activeFolder}
         slides={activeFolder.slides}
         activeSlideId={activeSlide?.id ?? ''}
+        readOnly={isReadOnly}
         onSelectFolder={handleSelectFolder}
         onOpenFolderModal={() => setIsFolderModalOpen(true)}
         onSelectSlide={(id) => {
@@ -922,19 +972,21 @@ export const App: React.FC = () => {
 
       {/* Main Workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <PalettePanel
-          slideTitle={`${activeFolder.name} - ${activeSlide?.title ?? ''}`}
-          slideObjects={activeSlide?.objects ?? []}
-          customAssets={project.customAssets ?? []}
-          onAddObject={(obj) => {
-            handleAddObject(obj);
-            setActiveTool('select');
-          }}
-          onApplyPreset={handleApplyPreset}
-          onScaleRoles={handleScaleRoles}
-          onAddCustomAssets={handleAddCustomAssets}
-          onDeleteCustomAsset={handleDeleteCustomAsset}
-        />
+        {!isReadOnly && (
+          <PalettePanel
+            slideTitle={`${activeFolder.name} - ${activeSlide?.title ?? ''}`}
+            slideObjects={activeSlide?.objects ?? []}
+            customAssets={project.customAssets ?? []}
+            onAddObject={(obj) => {
+              handleAddObject(obj);
+              setActiveTool('select');
+            }}
+            onApplyPreset={handleApplyPreset}
+            onScaleRoles={handleScaleRoles}
+            onAddCustomAssets={handleAddCustomAssets}
+            onDeleteCustomAsset={handleDeleteCustomAsset}
+          />
+        )}
 
         <main className="relative flex-1 overflow-hidden">
           {activeSlide && (
@@ -945,10 +997,11 @@ export const App: React.FC = () => {
               contentCategory={activeFolder.category}
               phaseTitle={activeSlide.title}
               objects={activeSlide.objects}
-              selectedId={selectedId}
+              selectedId={isReadOnly ? null : selectedId}
               snapToGrid={snapToGrid}
               zoom={zoom}
-              activeTool={activeTool}
+              readOnly={isReadOnly}
+              activeTool={isReadOnly ? 'select' : activeTool}
               lineToolStyle={lineToolStyle}
               penColor={penColor}
               penWidth={penWidth}
@@ -974,17 +1027,19 @@ export const App: React.FC = () => {
           )}
         </main>
 
-        <InspectorPanel
-          objects={activeSlide?.objects ?? []}
-          selectedId={selectedId}
-          selectedObject={selectedObject}
-          arena={activeFolder.arena}
-          onSelect={setSelectedId}
-          onUpdateObject={handleUpdateObject}
-          onDuplicateObject={handleDuplicateObject}
-          onDeleteObject={handleDeleteObject}
-          onUpdateArena={handleUpdateArena}
-        />
+        {!isReadOnly && (
+          <InspectorPanel
+            objects={activeSlide?.objects ?? []}
+            selectedId={selectedId}
+            selectedObject={selectedObject}
+            arena={activeFolder.arena}
+            onSelect={setSelectedId}
+            onUpdateObject={handleUpdateObject}
+            onDuplicateObject={handleDuplicateObject}
+            onDeleteObject={handleDeleteObject}
+            onUpdateArena={handleUpdateArena}
+          />
+        )}
       </div>
 
       {/* Content Folder Manager Modal */}

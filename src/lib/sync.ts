@@ -112,6 +112,24 @@ export function getRoomIdFromUrl(): string {
   return newRoom;
 }
 
+export function isReadOnlyFromUrl(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  const view = params.get('view') ?? params.get('readonly');
+  return view === '1' || view === 'true';
+}
+
+export function buildRoomShareUrl(roomId: string, readOnly: boolean): string {
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', roomId);
+  if (readOnly) {
+    url.searchParams.set('view', '1');
+  } else {
+    url.searchParams.delete('view');
+    url.searchParams.delete('readonly');
+  }
+  return url.toString();
+}
+
 export interface RoomSyncCallbacks {
   onProjectUpdate: (project: RaidProject) => void;
   onPeersUpdate: (peers: PeerPresence[]) => void;
