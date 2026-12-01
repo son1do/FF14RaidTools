@@ -114,6 +114,7 @@ export const App: React.FC = () => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const syncClientRef = useRef<RoomSyncClient | null>(null);
+  const clipboardRef = useRef<{ sourceSlideId: string; objects: BoardObject[]; pasteCount: number } | null>(null);
   const projectRef = useRef<RaidProject>(project);
   projectRef.current = project;
   const activeFolderIdRef = useRef<string>(activeFolderId);
@@ -478,6 +479,78 @@ export const App: React.FC = () => {
     setSelectedIds([]);
   }, [activeSlide?.id, selectedIds, updateActiveFolder]);
 
+  const handleCopySelectedObjects = useCallback(() => {
+    const targets = activeSlide?.objects.filter((o) => selectedIds.includes(o.id)) ?? [];
+    if (targets.length === 0) return;
+    const cloned = JSON.parse(JSON.stringify(targets)) as BoardObject[];
+    clipboardRef.current = {
+      sourceSlideId: activeSlide.id,
+      objects: cloned,
+      pasteCount: 0,
+    };
+    try {
+      sessionStorage.setItem(
+        'ff14_raid_obj_clipboard',
+        JSON.stringify({ sourceSlideId: activeSlide.id, objects: cloned })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+    showToast(`${targets.length}個のオブジェクトをコピーしました`);
+  }, [activeSlide?.id, activeSlide?.objects, selectedIds, showToast]);
+
+  const handlePasteObjects = useCallback(() => {
+    let buf = clipboardRef.current;
+    if (!buf) {
+      try {
+        const raw = sessionStorage.getItem('ff14_raid_obj_clipboard');
+        if (raw) {
+          const parsed = JSON.parse(raw) as { sourceSlideId: string; objects: BoardObject[] };
+          if (Array.isArray(parsed.objects) && parsed.objects.length > 0) {
+            buf = { ...parsed, pasteCount: 0 };
+            clipboardRef.current = buf;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (!buf || buf.objects.length === 0 || !activeSlide) return;
+
+    const isSameSlide = buf.sourceSlideId === activeSlide.id;
+    buf.pasteCount += 1;
+    const offset = isSameSlide ? 20 * buf.pasteCount : 0;
+
+    const pasted: BoardObject[] = buf.objects.map((orig) => {
+      const copy = JSON.parse(JSON.stringify(orig)) as BoardObject;
+      if (copy.type === 'arrow') {
+        return {
+          ...copy,
+          id: uid('obj'),
+          x: copy.x + offset,
+          y: copy.y + offset,
+          endX: copy.endX + offset,
+          endY: copy.endY + offset,
+        };
+      }
+      return {
+        ...copy,
+        id: uid('obj'),
+        x: copy.x + offset,
+        y: copy.y + offset,
+      };
+    });
+
+    updateActiveFolder((folder) => ({
+      ...folder,
+      slides: folder.slides.map((s) =>
+        s.id === activeSlide.id ? { ...s, objects: [...s.objects, ...pasted] } : s
+      ),
+    }));
+    setSelectedIds(pasted.map((p) => p.id));
+    showToast(`${pasted.length}個のオブジェクトを貼り付けました`);
+  }, [activeSlide, showToast, updateActiveFolder]);
+
   const handleAlignSelected = useCallback(
     (kind: AlignKind) => {
       if (selectedIds.length < 2) return;
@@ -759,6 +832,12 @@ export const App: React.FC = () => {
           .filter((o) => !o.hidden)
           .map((o) => o.id);
         setSelectedIds(visibleIds);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && selectedIds.length > 0) {
+        e.preventDefault();
+        handleCopySelectedObjects();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        handlePasteObjects();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedIds.length > 0) {
         e.preventDefault();
         handleDuplicateSelected();
@@ -780,8 +859,10 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeSlide?.objects,
+    handleCopySelectedObjects,
     handleDeleteSelected,
     handleDuplicateSelected,
+    handlePasteObjects,
     handleRedo,
     handleUndo,
     isReadOnly,

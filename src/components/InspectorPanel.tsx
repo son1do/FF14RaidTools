@@ -558,8 +558,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <ul className="space-y-0.5">
               <li>• <kbd className="rounded bg-slate-800 px-1">/</kbd> : 素材をクイック検索</li>
               <li>• <kbd className="rounded bg-slate-800 px-1">ドラッグ</kbd> / <kbd className="rounded bg-slate-800 px-1">Shift+クリック</kbd> : 複数選択</li>
-              <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+A</kbd> : 全オブジェクト選択</li>
-              <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+Z/Y</kbd> : 元に戻す / やり直す</li>
+              <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+C/V</kbd> : コピー / 貼付（他フェーズ対応）</li>
+              <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+A</kbd> : 全選択 / <kbd className="rounded bg-slate-800 px-1">Ctrl+Z/Y</kbd> : 履歴</li>
               <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+D</kbd> : 複製 / <kbd className="rounded bg-slate-800 px-1">Delete</kbd> : 削除</li>
             </ul>
           </div>
