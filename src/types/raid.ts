@@ -280,10 +280,13 @@ export interface RaidContentFolder {
   slides: Slide[];
 }
 
+export type PartyRoster = Partial<Record<RoleType, JobCode>>;
+
 export interface RaidProject {
   id: string;
   name: string;
   folders: RaidContentFolder[];
+  partyRoster?: PartyRoster;
   // Legacy fields kept optional for backward compatibility during migration
   arena?: ArenaConfig;
   slides?: Slide[];

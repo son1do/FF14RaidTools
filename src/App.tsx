@@ -25,6 +25,7 @@ import {
   CustomAsset,
   EditorTool,
   LaserStroke,
+  PartyRoster,
   PeerPresence,
   PenPoint,
   RaidContentFolder,
@@ -42,8 +43,12 @@ import { fileToCompactDataUrl } from './lib/markers';
 import {
   AlignKind,
   alignSelectedObjects,
+  applyPartyRosterToObjects,
   buildPresetObjects,
+  clearJobsFromRoleObjects,
+  DEFAULT_PARTY_ROSTER,
   FormationPresetId,
+  RosterLabelMode,
   scaleRolesFromCenter,
   SlideTransformKind,
   TRANSFORM_LABELS,
@@ -677,6 +682,53 @@ export const App: React.FC = () => {
     [activeSlide?.id, updateActiveFolder]
   );
 
+  const activePartyRoster: PartyRoster = project.partyRoster ?? DEFAULT_PARTY_ROSTER;
+
+  const handleUpdatePartyRoster = useCallback(
+    (roster: PartyRoster) => {
+      commitProject((prev) => ({
+        ...prev,
+        partyRoster: roster,
+      }));
+    },
+    [commitProject]
+  );
+
+  const handleApplyPartyRoster = useCallback(
+    (scope: 'slide' | 'folder', labelMode: RosterLabelMode) => {
+      const roster = projectRef.current.partyRoster ?? DEFAULT_PARTY_ROSTER;
+      updateActiveFolder((folder) => ({
+        ...folder,
+        slides: folder.slides.map((s) =>
+          scope === 'folder' || s.id === activeSlide.id
+            ? { ...s, objects: applyPartyRosterToObjects(s.objects, roster, labelMode) }
+            : s
+        ),
+      }));
+      showToast(
+        scope === 'folder'
+          ? 'フォルダ内すべてのフェーズを固定ジョブ構成に変換しました'
+          : '現在のフェーズを固定ジョブ構成に変換しました'
+      );
+    },
+    [activeSlide?.id, showToast, updateActiveFolder]
+  );
+
+  const handleResetRolesToMarkers = useCallback(
+    (scope: 'slide' | 'folder') => {
+      updateActiveFolder((folder) => ({
+        ...folder,
+        slides: folder.slides.map((s) =>
+          scope === 'folder' || s.id === activeSlide.id
+            ? { ...s, objects: clearJobsFromRoleObjects(s.objects) }
+            : s
+        ),
+      }));
+      showToast('ロール表記（MT〜D4）に戻しました');
+    },
+    [activeSlide?.id, showToast, updateActiveFolder]
+  );
+
   const handleTransformSlide = useCallback(
     (
       kind: SlideTransformKind,
@@ -1200,12 +1252,16 @@ export const App: React.FC = () => {
             slideTitle={`${activeFolder.name} - ${activeSlide?.title ?? ''}`}
             slideObjects={activeSlide?.objects ?? []}
             customAssets={project.customAssets ?? []}
+            partyRoster={activePartyRoster}
             onAddObject={(obj) => {
               handleAddObject(obj);
               setActiveTool('select');
             }}
             onApplyPreset={handleApplyPreset}
             onScaleRoles={handleScaleRoles}
+            onUpdatePartyRoster={handleUpdatePartyRoster}
+            onApplyPartyRoster={handleApplyPartyRoster}
+            onResetRolesToMarkers={handleResetRolesToMarkers}
             onAddCustomAssets={handleAddCustomAssets}
             onDeleteCustomAsset={handleDeleteCustomAsset}
           />

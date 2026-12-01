@@ -29,7 +29,9 @@ import {
 import {
   BoardObject,
   CustomAsset,
+  JobCode,
   MechanicKind,
+  PartyRoster,
   ROLE_COLORS,
   RoleType,
   WAYMARK_STYLES,
@@ -70,18 +72,24 @@ import {
   TARGET_MARKERS,
 } from '../lib/markers';
 import {
+  DEFAULT_PARTY_ROSTER,
   FORMATION_PRESETS,
   FormationPresetId,
   generateRaidMacro,
+  RosterLabelMode,
 } from '../lib/presetsAndMacro';
 
 interface PalettePanelProps {
   slideTitle: string;
   slideObjects: BoardObject[];
   customAssets: CustomAsset[];
+  partyRoster: PartyRoster;
   onAddObject: (obj: BoardObject) => void;
   onApplyPreset: (presetId: FormationPresetId, radius: number, replaceRoles: boolean) => void;
   onScaleRoles: (factor: number) => void;
+  onUpdatePartyRoster: (roster: PartyRoster) => void;
+  onApplyPartyRoster: (scope: 'slide' | 'folder', labelMode: RosterLabelMode) => void;
+  onResetRolesToMarkers: (scope: 'slide' | 'folder') => void;
   onAddCustomAssets: (assets: CustomAsset[]) => void;
   onDeleteCustomAsset: (assetId: string) => void;
 }
@@ -97,9 +105,13 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
   slideTitle,
   slideObjects,
   customAssets,
+  partyRoster,
   onAddObject,
   onApplyPreset,
   onScaleRoles,
+  onUpdatePartyRoster,
+  onApplyPartyRoster,
+  onResetRolesToMarkers,
   onAddCustomAssets,
   onDeleteCustomAsset,
 }) => {
@@ -109,6 +121,7 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
   const [query, setQuery] = useState('');
   const [presetRadius, setPresetRadius] = useState(160);
   const [replaceRolesOnPreset, setReplaceRolesOnPreset] = useState(true);
+  const [rosterLabelMode, setRosterLabelMode] = useState<RosterLabelMode>('role');
   const [macroText, setMacroText] = useState('');
   const [copiedMacro, setCopiedMacro] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
@@ -776,9 +789,118 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
         </>
       )}
 
-      {/* PRESETS TAB (RaidCanvas style) */}
+      {/* PRESETS TAB (RaidCanvas style + Static 8-Player Roster) */}
       {dockTab === 'presets' && (
         <div className="flex-1 space-y-4 overflow-y-auto p-3">
+          {/* Static 8-Player Party Roster */}
+          <section className="rounded-xl border border-indigo-500/35 bg-[#0b0f17] p-2.5">
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-200">
+                <Users className="h-3.5 w-3.5 text-indigo-400" />
+                固定メンバー構成 (8人)
+              </h3>
+              <button
+                type="button"
+                onClick={() => onUpdatePartyRoster({ ...DEFAULT_PARTY_ROSTER })}
+                className="text-[10px] text-slate-400 hover:text-indigo-300"
+              >
+                初期構成
+              </button>
+            </div>
+
+            <div className="mb-2.5 grid grid-cols-2 gap-1.5">
+              {ROLES.map((role) => {
+                const jobCode = partyRoster[role];
+                return (
+                  <div
+                    key={role}
+                    className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#111622] px-1.5 py-1"
+                  >
+                    <span
+                      className="w-6 shrink-0 rounded py-0.5 text-center text-[9px] font-extrabold text-white"
+                      style={{ backgroundColor: ROLE_COLORS[role] }}
+                    >
+                      {role}
+                    </span>
+                    {jobCode ? (
+                      <JobBadgeIcon code={jobCode} size={18} />
+                    ) : (
+                      <span className="h-[18px] w-[18px] shrink-0 rounded bg-slate-800" />
+                    )}
+                    <select
+                      value={jobCode ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value as JobCode | '';
+                        onUpdatePartyRoster({
+                          ...partyRoster,
+                          [role]: val || undefined,
+                        });
+                      }}
+                      className="min-w-0 flex-1 bg-transparent text-[10px] font-semibold text-slate-200 focus:outline-none"
+                    >
+                      <option value="" className="bg-slate-900">
+                        未設定
+                      </option>
+                      {JOBS.map((j) => (
+                        <option key={j.code} value={j.code} className="bg-slate-900">
+                          {j.code} {j.nameJa}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Label Mode Selector */}
+            <div className="mb-2 grid grid-cols-3 gap-1">
+              {(
+                [
+                  { id: 'role', label: 'MT表記' },
+                  { id: 'job', label: 'ジョブ略称' },
+                  { id: 'none', label: 'ラベルなし' },
+                ] as { id: RosterLabelMode; label: string }[]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setRosterLabelMode(m.id)}
+                  className={`rounded border py-1 text-[10px] font-medium transition ${
+                    rosterLabelMode === m.id
+                      ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+                      : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onApplyPartyRoster('slide', rosterLabelMode)}
+                className="rounded-md bg-indigo-500 py-1.5 text-[11px] font-bold text-white transition hover:bg-indigo-400"
+              >
+                現フェーズに変換
+              </button>
+              <button
+                type="button"
+                onClick={() => onApplyPartyRoster('folder', rosterLabelMode)}
+                className="rounded-md border border-indigo-500/50 bg-indigo-500/15 py-1.5 text-[11px] font-bold text-indigo-200 transition hover:bg-indigo-500/25"
+              >
+                フォルダ全適用
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => onResetRolesToMarkers('slide')}
+              className="mt-1.5 w-full rounded py-1 text-center text-[10px] text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+            >
+              現フェーズをロール丸表示（MT〜D4）に戻す
+            </button>
+          </section>
+
           <div className="rounded-lg border border-slate-800 bg-[#0b0f17] p-2.5">
             <div className="mb-1 flex justify-between text-[11px] text-slate-300">
               <span>配置半径（中心からの距離）</span>

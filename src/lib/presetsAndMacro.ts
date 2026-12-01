@@ -1,5 +1,13 @@
-import { BoardObject, CANVAS_CENTER, ROLE_COLORS, RoleObject, RoleType } from '../types/raid';
+import {
+  BoardObject,
+  CANVAS_CENTER,
+  PartyRoster,
+  ROLE_COLORS,
+  RoleObject,
+  RoleType,
+} from '../types/raid';
 import { uid } from './defaults';
+import { JOB_MAP } from './jobs';
 
 export type FormationPresetId = 'basic8' | 'pairs4' | 'split44' | 'waymarks_cardinal' | 'waymarks_intercardinal';
 
@@ -315,6 +323,52 @@ export function alignSelectedObjects(
       return { ...obj, x: next.x, y: next.y, endX: obj.endX + dx, endY: obj.endY + dy };
     }
     return { ...obj, x: next.x, y: next.y };
+  });
+}
+
+export const DEFAULT_PARTY_ROSTER: PartyRoster = {
+  MT: 'DRK',
+  ST: 'GNB',
+  H1: 'WHM',
+  H2: 'SGE',
+  D1: 'SAM',
+  D2: 'VPR',
+  D3: 'DNC',
+  D4: 'PCT',
+};
+
+export type RosterLabelMode = 'role' | 'job' | 'none';
+
+export function applyPartyRosterToObjects(
+  objects: BoardObject[],
+  roster: PartyRoster,
+  labelMode: RosterLabelMode = 'role'
+): BoardObject[] {
+  return objects.map((obj) => {
+    if (obj.type !== 'role') return obj;
+    const assignedJob = roster[obj.roleType];
+    if (!assignedJob) return obj;
+    const def = JOB_MAP[assignedJob];
+    const nextLabel =
+      labelMode === 'role' ? obj.roleType : labelMode === 'job' ? assignedJob : '';
+    return {
+      ...obj,
+      job: assignedJob,
+      color: def.color,
+      label: nextLabel,
+    };
+  });
+}
+
+export function clearJobsFromRoleObjects(objects: BoardObject[]): BoardObject[] {
+  return objects.map((obj) => {
+    if (obj.type !== 'role') return obj;
+    return {
+      ...obj,
+      job: undefined,
+      color: ROLE_COLORS[obj.roleType],
+      label: obj.roleType,
+    };
   });
 }
 

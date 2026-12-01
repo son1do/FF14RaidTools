@@ -223,6 +223,7 @@ export function normalizeProject(raw: Partial<RaidProject>, roomId: string): Rai
       id: roomId,
       name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : 'FF14 攻略フォルダ集',
       folders: validFolders,
+      partyRoster: raw.partyRoster,
       customAssets: raw.customAssets ?? [],
       updatedAt: raw.updatedAt ?? Date.now(),
       version: raw.version ?? 1,
