@@ -4,6 +4,8 @@ import {
   Circle,
   Copy,
   Disc,
+  FlipHorizontal2,
+  FlipVertical2,
   ImagePlus,
   Lock,
   Magnet,
@@ -12,6 +14,7 @@ import {
   PenTool,
   Radio,
   Redo2,
+  RotateCw,
   Shapes,
   Slice,
   Slash,
@@ -23,6 +26,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { BoardObject, EditorTool } from '../types/raid';
+import { SlideTransformKind } from '../lib/presetsAndMacro';
 import {
   createAoeCircle,
   createAoeCone,
@@ -51,6 +55,11 @@ interface TopToolbarProps {
   onDuplicateSelected: () => void;
   onToggleLockSelected: () => void;
   onDeleteSelected: () => void;
+  onTransformSlide: (
+    kind: SlideTransformKind,
+    duplicateAsNewPhase: boolean,
+    keepWaymarksFixed: boolean
+  ) => void;
   onUndo: () => void;
   onRedo: () => void;
   onToggleSnap: () => void;
@@ -78,19 +87,26 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onDuplicateSelected,
   onToggleLockSelected,
   onDeleteSelected,
+  onTransformSlide,
   onUndo,
   onRedo,
   onToggleSnap,
   onChangeZoom,
 }) => {
   const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
+  const [transformMenuOpen, setTransformMenuOpen] = useState(false);
+  const [keepWaymarksFixed, setKeepWaymarksFixed] = useState(true);
   const shapeMenuRef = useRef<HTMLDivElement | null>(null);
+  const transformMenuRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       if (shapeMenuRef.current && !shapeMenuRef.current.contains(e.target as Node)) {
         setShapeMenuOpen(false);
+      }
+      if (transformMenuRef.current && !transformMenuRef.current.contains(e.target as Node)) {
+        setTransformMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -370,6 +386,90 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           <Trash2 className="h-3.5 w-3.5" />
           <span className="hidden md:inline">削除</span>
         </button>
+
+        <div className="mx-1 h-5 w-px bg-slate-800" />
+
+        {/* Whole Slide Flip / Rotate Dropdown */}
+        <div ref={transformMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setTransformMenuOpen((v) => !v)}
+            title="ページ全体を反転・回転（新フェーズ複製も可）"
+            className={toolBtn(transformMenuOpen)}
+          >
+            <FlipHorizontal2 className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden lg:inline">反転・回転</span>
+            <ChevronDown className="h-3 w-3 opacity-70" />
+          </button>
+
+          {transformMenuOpen && (
+            <div className="fixed z-40 mt-1.5 w-60 rounded-xl border border-slate-700/90 bg-[#111622] p-2 shadow-2xl">
+              <label className="mb-2 flex cursor-pointer items-center justify-between rounded-lg border border-slate-800 bg-[#0b0f17] px-2.5 py-1.5 text-[11px] text-slate-300">
+                <span>フィールドマーカーを固定</span>
+                <input
+                  type="checkbox"
+                  checked={keepWaymarksFixed}
+                  onChange={(e) => setKeepWaymarksFixed(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-indigo-500"
+                />
+              </label>
+
+              <div className="mb-1 px-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                現在のフェーズを変換
+              </div>
+              <div className="mb-2 grid grid-cols-2 gap-1">
+                {(
+                  [
+                    { kind: 'flip_h', label: '左右反転', icon: FlipHorizontal2 },
+                    { kind: 'flip_v', label: '上下反転', icon: FlipVertical2 },
+                    { kind: 'rotate_90', label: '90°回転', icon: RotateCw },
+                    { kind: 'rotate_180', label: '180°回転', icon: RotateCw },
+                  ] as { kind: SlideTransformKind; label: string; icon: React.ElementType }[]
+                ).map(({ kind, label, icon: Icon }) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => {
+                      onTransformSlide(kind, false, keepWaymarksFixed);
+                      setTransformMenuOpen(false);
+                    }}
+                    className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-[11px] text-slate-200 transition hover:border-indigo-500/60 hover:bg-slate-800"
+                  >
+                    <Icon className="h-3.5 w-3.5 text-sky-400" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="mb-1 border-t border-slate-800 pt-2 px-1.5 text-[10px] font-semibold tracking-wider text-amber-300 uppercase">
+                新フェーズとして複製して変換
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {(
+                  [
+                    { kind: 'flip_h', label: '左右逆を複製', icon: FlipHorizontal2 },
+                    { kind: 'flip_v', label: '上下逆を複製', icon: FlipVertical2 },
+                    { kind: 'rotate_90', label: '90°複製', icon: RotateCw },
+                    { kind: 'rotate_180', label: '180°複製', icon: RotateCw },
+                  ] as { kind: SlideTransformKind; label: string; icon: React.ElementType }[]
+                ).map(({ kind, label, icon: Icon }) => (
+                  <button
+                    key={`dup-${kind}`}
+                    type="button"
+                    onClick={() => {
+                      onTransformSlide(kind, true, keepWaymarksFixed);
+                      setTransformMenuOpen(false);
+                    }}
+                    className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-200 transition hover:bg-amber-500/20"
+                  >
+                    <Icon className="h-3.5 w-3.5 text-amber-400" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Right Utility Controls: Undo/Redo, Snap, Zoom */}

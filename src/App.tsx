@@ -42,6 +42,9 @@ import {
   buildPresetObjects,
   FormationPresetId,
   scaleRolesFromCenter,
+  SlideTransformKind,
+  TRANSFORM_LABELS,
+  transformSlideObjects,
 } from './lib/presetsAndMacro';
 import {
   getOrCreateUserProfile,
@@ -527,6 +530,48 @@ export const App: React.FC = () => {
     [activeSlide?.id, updateActiveFolder]
   );
 
+  const handleTransformSlide = useCallback(
+    (
+      kind: SlideTransformKind,
+      duplicateAsNewPhase: boolean,
+      keepWaymarksFixed: boolean
+    ) => {
+      if (!activeSlide) return;
+      const label = TRANSFORM_LABELS[kind];
+      if (duplicateAsNewPhase) {
+        const idx = activeFolder.slides.findIndex((s) => s.id === activeSlide.id);
+        const newSlide = {
+          ...activeSlide,
+          id: uid('slide'),
+          title: `${activeSlide.title} (${label})`,
+          objects: transformSlideObjects(activeSlide.objects, kind, keepWaymarksFixed, true),
+        };
+        updateActiveFolder((folder) => {
+          const nextSlides = [...folder.slides];
+          nextSlides.splice(idx + 1, 0, newSlide);
+          return { ...folder, slides: nextSlides };
+        });
+        setActiveSlideId(newSlide.id);
+        setSelectedId(null);
+        showToast(`「${newSlide.title}」を複製生成しました`);
+      } else {
+        updateActiveFolder((folder) => ({
+          ...folder,
+          slides: folder.slides.map((s) =>
+            s.id === activeSlide.id
+              ? {
+                  ...s,
+                  objects: transformSlideObjects(s.objects, kind, keepWaymarksFixed, false),
+                }
+              : s
+          ),
+        }));
+        showToast(`フェーズ全体を${label}しました`);
+      }
+    },
+    [activeFolder.slides, activeSlide, showToast, updateActiveFolder]
+  );
+
   // Slide operations (within active folder)
   const handleAddSlide = () => {
     const newSlide = createDefaultSlide(`Phase ${activeFolder.slides.length + 1}`);
@@ -943,6 +988,7 @@ export const App: React.FC = () => {
             handleUpdateObject(selectedObject.id, { locked: !selectedObject.locked }, true)
           }
           onDeleteSelected={() => selectedId && handleDeleteObject(selectedId)}
+          onTransformSlide={handleTransformSlide}
           onUndo={handleUndo}
           onRedo={handleRedo}
           onToggleSnap={() => setSnapToGrid((v) => !v)}

@@ -149,6 +149,101 @@ export function scaleRolesFromCenter(objects: BoardObject[], targetScale: number
   });
 }
 
+export type SlideTransformKind = 'flip_h' | 'flip_v' | 'rotate_90' | 'rotate_180';
+
+export const TRANSFORM_LABELS: Record<SlideTransformKind, string> = {
+  flip_h: '左右反転',
+  flip_v: '上下反転',
+  rotate_90: '90°回転',
+  rotate_180: '180°回転',
+};
+
+function transformPoint(
+  x: number,
+  y: number,
+  kind: SlideTransformKind
+): { x: number; y: number } {
+  const dx = x - CANVAS_CENTER;
+  const dy = y - CANVAS_CENTER;
+  switch (kind) {
+    case 'flip_h':
+      return { x: Math.round(CANVAS_CENTER - dx), y: Math.round(CANVAS_CENTER + dy) };
+    case 'flip_v':
+      return { x: Math.round(CANVAS_CENTER + dx), y: Math.round(CANVAS_CENTER - dy) };
+    case 'rotate_90':
+      return { x: Math.round(CANVAS_CENTER - dy), y: Math.round(CANVAS_CENTER + dx) };
+    case 'rotate_180':
+      return { x: Math.round(CANVAS_CENTER - dx), y: Math.round(CANVAS_CENTER - dy) };
+  }
+}
+
+function transformRotation(rot: number, kind: SlideTransformKind): number {
+  const norm = ((rot % 360) + 360) % 360;
+  switch (kind) {
+    case 'flip_h':
+      return (360 - norm) % 360;
+    case 'flip_v':
+      return (540 - norm) % 360;
+    case 'rotate_90':
+      return (norm + 90) % 360;
+    case 'rotate_180':
+      return (norm + 180) % 360;
+  }
+}
+
+export function transformSlideObjects(
+  objects: BoardObject[],
+  kind: SlideTransformKind,
+  keepWaymarksFixed = true,
+  regenerateIds = false
+): BoardObject[] {
+  return objects.map((obj) => {
+    const id = regenerateIds ? uid('obj') : obj.id;
+    if (keepWaymarksFixed && obj.type === 'waymark') {
+      return { ...obj, id };
+    }
+
+    const pos = transformPoint(obj.x, obj.y, kind);
+    const rotation = transformRotation(obj.rotation, kind);
+
+    if (obj.type === 'arrow') {
+      const endPos = transformPoint(obj.endX, obj.endY, kind);
+      return {
+        ...obj,
+        id,
+        x: pos.x,
+        y: pos.y,
+        endX: endPos.x,
+        endY: endPos.y,
+      };
+    }
+
+    if (obj.type === 'pen') {
+      const absPts = obj.points.map((p) => transformPoint(obj.x + p.x, obj.y + p.y, kind));
+      const newOrigin = absPts[0] ?? pos;
+      return {
+        ...obj,
+        id,
+        x: newOrigin.x,
+        y: newOrigin.y,
+        rotation: 0,
+        points: absPts.map((p) => ({
+          x: Math.round((p.x - newOrigin.x) * 10) / 10,
+          y: Math.round((p.y - newOrigin.y) * 10) / 10,
+        })),
+      };
+    }
+
+    return {
+      ...obj,
+      id,
+      x: pos.x,
+      y: pos.y,
+      rotation,
+    };
+  });
+}
+
 /**
  * Automatically generates a clean FF14 /p chat macro from the current slide's role positions.
  */
