@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   Cloud,
   Eye,
+  HelpCircle,
   Info,
   Keyboard,
-  HelpCircle,
+  LayoutDashboard,
   Share2,
   Swords,
   Wifi,
@@ -23,8 +25,11 @@ import {
 import { AlignKind, SlideTransformKind } from '../lib/presetsAndMacro';
 import { UserProfile } from '../lib/sync';
 
+export type AppViewMode = 'canvas' | 'guide';
+
 export interface MenuBarProps {
   projectName: string;
+  viewMode: AppViewMode;
   isReadOnly: boolean;
   activeTool: EditorTool;
   selectedObjects: BoardObject[];
@@ -38,6 +43,7 @@ export interface MenuBarProps {
   syncMode: SyncMode;
   connStatus: ConnectionStatus;
   connError?: string;
+  onChangeViewMode: (mode: AppViewMode) => void;
   onChangeProjectName: (name: string) => void;
   // File
   onOpenFolderModal: () => void;
@@ -449,8 +455,36 @@ export const MenuBar: React.FC<MenuBarProps> = (props) => {
           )}
         </div>
 
-        {/* Right: Workspace Title, Peers, Share */}
+        {/* Right: Mode Switcher (攻略図 / 攻略まとめ), Workspace Title, Peers, Share */}
         <div className="flex shrink-0 items-center gap-2">
+          {/* App View Mode Switcher */}
+          <div className="flex items-center gap-0.5 rounded-lg border border-slate-800 bg-[#0b0f17] p-0.5">
+            <button
+              type="button"
+              onClick={() => props.onChangeViewMode('canvas')}
+              className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                props.viewMode === 'canvas'
+                  ? 'bg-indigo-500 text-white shadow-xs'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" />
+              <span>攻略図</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => props.onChangeViewMode('guide')}
+              className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                props.viewMode === 'guide'
+                  ? 'bg-indigo-500 text-white shadow-xs'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>攻略まとめ</span>
+            </button>
+          </div>
+
           {!props.isReadOnly && (
             <input
               type="text"

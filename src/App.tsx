@@ -6,6 +6,7 @@ import {
   ContentCategory,
   CustomAsset,
   EditorTool,
+  GuideBlock,
   LaserStroke,
   PartyRoster,
   PeerPresence,
@@ -56,8 +57,9 @@ import { RaidCanvas } from './components/RaidCanvas';
 import { PalettePanel } from './components/PalettePanel';
 import { InspectorPanel } from './components/InspectorPanel';
 import { SlideDeck } from './components/SlideDeck';
+import { BossGuidePage } from './components/BossGuidePage';
 import { CloudSettingsModal } from './components/CloudSettingsModal';
-import { MenuBar } from './components/MenuBar';
+import { AppViewMode, MenuBar } from './components/MenuBar';
 import { SheetExportModal } from './components/SheetExportModal';
 import { TopToolbar } from './components/TopToolbar';
 import { ContentFolderModal } from './components/ContentFolderModal';
@@ -67,6 +69,7 @@ const MAX_HISTORY = 40;
 export const App: React.FC = () => {
   const [roomId] = useState<string>(() => getRoomIdFromUrl());
   const [isReadOnly] = useState<boolean>(() => isReadOnlyFromUrl());
+  const [viewMode, setViewMode] = useState<AppViewMode>('canvas');
   const [user, setUser] = useState<UserProfile>(() => getOrCreateUserProfile());
   const [project, setProject] = useState<RaidProject>(() => createInitialProject(roomId));
   const [activeFolderId, setActiveFolderId] = useState<string>(() => project.folders[0].id);
@@ -580,6 +583,16 @@ export const App: React.FC = () => {
     [updateActiveFolder]
   );
 
+  const handleUpdateGuideBlocks = useCallback(
+    (blocks: GuideBlock[]) => {
+      updateActiveFolder((folder) => ({
+        ...folder,
+        guideBlocks: blocks,
+      }));
+    },
+    [updateActiveFolder]
+  );
+
   const handleAddCustomAssets = useCallback(
     (assets: CustomAsset[]) => {
       commitProject((prev) => ({
@@ -986,6 +999,7 @@ export const App: React.FC = () => {
       {/* Top Pulldown Menu Bar (File, Edit, View, Tools, Arrange, Shortcuts, Help, Info) */}
       <MenuBar
         projectName={project.name}
+        viewMode={viewMode}
         isReadOnly={isReadOnly}
         activeTool={activeTool}
         selectedObjects={selectedObjects}
@@ -999,6 +1013,7 @@ export const App: React.FC = () => {
         syncMode={syncMode}
         connStatus={connStatus}
         connError={connError}
+        onChangeViewMode={setViewMode}
         onChangeProjectName={(name) =>
           commitProject((prev) => ({ ...prev, name }), false)
         }
@@ -1028,137 +1043,162 @@ export const App: React.FC = () => {
         onOpenCloudSettings={() => setIsSettingsOpen(true)}
       />
 
-      {/* Top Drawing & Action Toolbar (hidden in read-only mode) */}
-      {!isReadOnly && (
-        <TopToolbar
-          activeTool={activeTool}
-          lineToolStyle={lineToolStyle}
-          penColor={penColor}
-          penWidth={penWidth}
-          selectedObjects={selectedObjects}
-          canUndo={historyPast.length > 0}
-          canRedo={historyFuture.length > 0}
-          snapToGrid={snapToGrid}
-          zoom={zoom}
-          onSelectTool={setActiveTool}
-          onChangeLineStyle={setLineToolStyle}
-          onChangePenColor={setPenColor}
-          onChangePenWidth={setPenWidth}
-          onAddShape={(obj) => {
-            handleAddObject(obj);
-            setActiveTool('select');
-          }}
-          onQuickUploadImage={handleQuickUploadImage}
-          onDuplicateSelected={handleDuplicateSelected}
-          onToggleLockSelected={handleToggleLockSelected}
-          onDeleteSelected={handleDeleteSelected}
-          onTransformSlide={handleTransformSlide}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onToggleSnap={() => setSnapToGrid((v) => !v)}
-          onChangeZoom={setZoom}
-        />
-      )}
-
-      {/* Content Folders & Phase Switcher Bar (directly under TopToolbar) */}
-      <SlideDeck
-        folders={project.folders}
-        activeFolder={activeFolder}
-        slides={activeFolder.slides}
-        activeSlideId={activeSlide?.id ?? ''}
-        readOnly={isReadOnly}
-        onSelectFolder={handleSelectFolder}
-        onOpenFolderModal={() => setIsFolderModalOpen(true)}
-        onSelectSlide={(id) => {
-          setActiveSlideId(id);
-          setSelectedIds([]);
-        }}
-        onAddSlide={handleAddSlide}
-        onDuplicateSlide={handleDuplicateSlide}
-        onDeleteSlide={handleDeleteSlide}
-        onMoveSlide={handleMoveSlide}
-        onUpdateSlideMeta={handleUpdateSlideMeta}
-      />
-
-      {/* Main Workspace */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {!isReadOnly && (
-          <PalettePanel
-            slideTitle={`${activeFolder.name} - ${activeSlide?.title ?? ''}`}
-            slideObjects={activeSlide?.objects ?? []}
-            customAssets={project.customAssets ?? []}
-            partyRoster={activePartyRoster}
-            onAddObject={(obj) => {
-              handleAddObject(obj);
-              setActiveTool('select');
+      {viewMode === 'guide' ? (
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          <BossGuidePage
+            folders={project.folders}
+            folder={activeFolder}
+            readOnly={isReadOnly}
+            onSelectFolder={handleSelectFolder}
+            onUpdateBlocks={handleUpdateGuideBlocks}
+            onJumpToSlideEditor={(slideId) => {
+              setActiveSlideId(slideId);
+              setSelectedIds([]);
+              setViewMode('canvas');
             }}
-            onApplyPreset={handleApplyPreset}
-            onScaleRoles={handleScaleRoles}
-            onUpdatePartyRoster={handleUpdatePartyRoster}
-            onApplyPartyRoster={handleApplyPartyRoster}
-            onResetRolesToMarkers={handleResetRolesToMarkers}
-            onAddCustomAssets={handleAddCustomAssets}
-            onDeleteCustomAsset={handleDeleteCustomAsset}
+            onNotify={showToast}
           />
-        )}
-
-        <main className="relative flex-1 overflow-hidden">
-          {activeSlide && (
-            <RaidCanvas
-              svgRef={svgRef}
-              arena={activeFolder.arena}
-              contentName={activeFolder.name}
-              contentCategory={activeFolder.category}
-              phaseTitle={activeSlide.title}
-              objects={activeSlide.objects}
-              selectedIds={isReadOnly ? [] : selectedIds}
-              snapToGrid={snapToGrid}
-              zoom={zoom}
-              readOnly={isReadOnly}
-              activeTool={isReadOnly ? 'select' : activeTool}
-              lineToolStyle={lineToolStyle}
-              penColor={penColor}
-              penWidth={penWidth}
-              laserStrokes={laserStrokes}
-              nowMs={nowMs}
-              peers={peers}
-              activeSlideId={activeSlide.id}
-              onSelectIds={setSelectedIds}
-              onCreateObject={(obj, switchToSelect) => {
-                handleAddObject(obj);
-                if (switchToSelect) setActiveTool('select');
-              }}
-              onEmitLaser={handleEmitLaser}
-              onUpdateObject={handleUpdateObject}
-              onBatchUpdateObjects={handleBatchUpdateObjects}
-              onCursorMove={(c) => syncClientRef.current?.broadcastCursor(c)}
-            />
-          )}
-
           {toast && (
             <div className="pointer-events-none absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full border border-indigo-500/40 bg-[#111622]/95 px-4 py-1.5 text-xs font-medium text-indigo-200 shadow-xl">
               {toast}
             </div>
           )}
-        </main>
+        </div>
+      ) : (
+        <>
+          {/* Top Drawing & Action Toolbar (hidden in read-only mode) */}
+          {!isReadOnly && (
+            <TopToolbar
+              activeTool={activeTool}
+              lineToolStyle={lineToolStyle}
+              penColor={penColor}
+              penWidth={penWidth}
+              selectedObjects={selectedObjects}
+              canUndo={historyPast.length > 0}
+              canRedo={historyFuture.length > 0}
+              snapToGrid={snapToGrid}
+              zoom={zoom}
+              onSelectTool={setActiveTool}
+              onChangeLineStyle={setLineToolStyle}
+              onChangePenColor={setPenColor}
+              onChangePenWidth={setPenWidth}
+              onAddShape={(obj) => {
+                handleAddObject(obj);
+                setActiveTool('select');
+              }}
+              onQuickUploadImage={handleQuickUploadImage}
+              onDuplicateSelected={handleDuplicateSelected}
+              onToggleLockSelected={handleToggleLockSelected}
+              onDeleteSelected={handleDeleteSelected}
+              onTransformSlide={handleTransformSlide}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onToggleSnap={() => setSnapToGrid((v) => !v)}
+              onChangeZoom={setZoom}
+            />
+          )}
 
-        {!isReadOnly && (
-          <InspectorPanel
-            objects={activeSlide?.objects ?? []}
-            selectedIds={selectedIds}
-            selectedObject={selectedObject}
-            arena={activeFolder.arena}
-            onSelectIds={setSelectedIds}
-            onUpdateObject={handleUpdateObject}
-            onDuplicateSelected={handleDuplicateSelected}
-            onToggleLockSelected={handleToggleLockSelected}
-            onDeleteSelected={handleDeleteSelected}
-            onAlignSelected={handleAlignSelected}
-            onDeleteObject={handleDeleteObject}
-            onUpdateArena={handleUpdateArena}
+          {/* Content Folders & Phase Switcher Bar (directly under TopToolbar) */}
+          <SlideDeck
+            folders={project.folders}
+            activeFolder={activeFolder}
+            slides={activeFolder.slides}
+            activeSlideId={activeSlide?.id ?? ''}
+            readOnly={isReadOnly}
+            onSelectFolder={handleSelectFolder}
+            onOpenFolderModal={() => setIsFolderModalOpen(true)}
+            onSelectSlide={(id) => {
+              setActiveSlideId(id);
+              setSelectedIds([]);
+            }}
+            onAddSlide={handleAddSlide}
+            onDuplicateSlide={handleDuplicateSlide}
+            onDeleteSlide={handleDeleteSlide}
+            onMoveSlide={handleMoveSlide}
+            onUpdateSlideMeta={handleUpdateSlideMeta}
           />
-        )}
-      </div>
+
+          {/* Main Workspace */}
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            {!isReadOnly && (
+              <PalettePanel
+                slideTitle={`${activeFolder.name} - ${activeSlide?.title ?? ''}`}
+                slideObjects={activeSlide?.objects ?? []}
+                customAssets={project.customAssets ?? []}
+                partyRoster={activePartyRoster}
+                onAddObject={(obj) => {
+                  handleAddObject(obj);
+                  setActiveTool('select');
+                }}
+                onApplyPreset={handleApplyPreset}
+                onScaleRoles={handleScaleRoles}
+                onUpdatePartyRoster={handleUpdatePartyRoster}
+                onApplyPartyRoster={handleApplyPartyRoster}
+                onResetRolesToMarkers={handleResetRolesToMarkers}
+                onAddCustomAssets={handleAddCustomAssets}
+                onDeleteCustomAsset={handleDeleteCustomAsset}
+              />
+            )}
+
+            <main className="relative flex-1 overflow-hidden">
+              {activeSlide && (
+                <RaidCanvas
+                  svgRef={svgRef}
+                  arena={activeFolder.arena}
+                  contentName={activeFolder.name}
+                  contentCategory={activeFolder.category}
+                  phaseTitle={activeSlide.title}
+                  objects={activeSlide.objects}
+                  selectedIds={isReadOnly ? [] : selectedIds}
+                  snapToGrid={snapToGrid}
+                  zoom={zoom}
+                  readOnly={isReadOnly}
+                  activeTool={isReadOnly ? 'select' : activeTool}
+                  lineToolStyle={lineToolStyle}
+                  penColor={penColor}
+                  penWidth={penWidth}
+                  laserStrokes={laserStrokes}
+                  nowMs={nowMs}
+                  peers={peers}
+                  activeSlideId={activeSlide.id}
+                  onSelectIds={setSelectedIds}
+                  onCreateObject={(obj, switchToSelect) => {
+                    handleAddObject(obj);
+                    if (switchToSelect) setActiveTool('select');
+                  }}
+                  onEmitLaser={handleEmitLaser}
+                  onUpdateObject={handleUpdateObject}
+                  onBatchUpdateObjects={handleBatchUpdateObjects}
+                  onCursorMove={(c) => syncClientRef.current?.broadcastCursor(c)}
+                />
+              )}
+
+              {toast && (
+                <div className="pointer-events-none absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full border border-indigo-500/40 bg-[#111622]/95 px-4 py-1.5 text-xs font-medium text-indigo-200 shadow-xl">
+                  {toast}
+                </div>
+              )}
+            </main>
+
+            {!isReadOnly && (
+              <InspectorPanel
+                objects={activeSlide?.objects ?? []}
+                selectedIds={selectedIds}
+                selectedObject={selectedObject}
+                arena={activeFolder.arena}
+                onSelectIds={setSelectedIds}
+                onUpdateObject={handleUpdateObject}
+                onDuplicateSelected={handleDuplicateSelected}
+                onToggleLockSelected={handleToggleLockSelected}
+                onDeleteSelected={handleDeleteSelected}
+                onAlignSelected={handleAlignSelected}
+                onDeleteObject={handleDeleteObject}
+                onUpdateArena={handleUpdateArena}
+              />
+            )}
+          </div>
+        </>
+      )}
 
       {/* Content Folder Manager Modal */}
       <ContentFolderModal

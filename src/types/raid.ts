@@ -277,12 +277,20 @@ export interface Slide {
 
 export type ContentCategory = '零式' | '絶' | '極' | 'その他';
 
+export type GuideBlock =
+  | { id: string; type: 'heading'; text: string }
+  | { id: string; type: 'text'; text: string }
+  | { id: string; type: 'diagram'; slideId: string; caption: string }
+  | { id: string; type: 'macro'; title: string; content: string }
+  | { id: string; type: 'callout'; tone: 'tip' | 'warn' | 'mitigation'; title: string; text: string };
+
 export interface RaidContentFolder {
   id: string;
   name: string;
   category: ContentCategory;
   arena: ArenaConfig;
   slides: Slide[];
+  guideBlocks?: GuideBlock[];
 }
 
 export type PartyRoster = Partial<Record<RoleType, JobCode>>;

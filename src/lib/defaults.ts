@@ -218,6 +218,7 @@ export function normalizeProject(raw: Partial<RaidProject>, roomId: string): Rai
       category: (f.category as ContentCategory) || '零式',
       arena: f.arena || createDefaultArena(),
       slides: Array.isArray(f.slides) && f.slides.length > 0 ? f.slides : [createDefaultSlide()],
+      guideBlocks: Array.isArray(f.guideBlocks) ? f.guideBlocks : undefined,
     }));
     return {
       id: roomId,
