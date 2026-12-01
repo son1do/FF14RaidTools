@@ -20,7 +20,9 @@ import {
   ContentCategory,
   CustomAsset,
   EditorTool,
+  LaserStroke,
   PeerPresence,
+  PenPoint,
   RaidContentFolder,
   RaidProject,
   SyncMode,
@@ -84,6 +86,8 @@ export const App: React.FC = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isFolderModalOpen, setIsFolderModalOpen] = useState<boolean>(false);
   const [copiedImage, setCopiedImage] = useState<boolean>(false);
+  const [laserStrokes, setLaserStrokes] = useState<LaserStroke[]>([]);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [toast, setToast] = useState<string | null>(null);
 
   // Sync states
@@ -138,6 +142,16 @@ export const App: React.FC = () => {
       onPeersUpdate: (updatedPeers) => {
         setPeers(updatedPeers);
       },
+      onLaserStroke: (incoming) => {
+        const stamped: LaserStroke = { ...incoming, createdAt: Date.now() };
+        setLaserStrokes((prev) => {
+          const exists = prev.some((s) => s.id === stamped.id);
+          return exists
+            ? prev.map((s) => (s.id === stamped.id ? stamped : s))
+            : [...prev.slice(-15), stamped];
+        });
+        setNowMs(Date.now());
+      },
       onStatusChange: (status, mode, errMsg) => {
         setConnStatus(status);
         setSyncMode(mode);
@@ -166,6 +180,39 @@ export const App: React.FC = () => {
   useEffect(() => {
     syncClientRef.current?.setActiveSlide(activeSlideId);
   }, [activeSlideId]);
+
+  // Smooth fade-out ticker for active laser pointer strokes (stops when empty)
+  useEffect(() => {
+    if (laserStrokes.length === 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      setLaserStrokes((prev) => prev.filter((s) => now - s.createdAt < 2300));
+    }, 50);
+    return () => window.clearInterval(timer);
+  }, [laserStrokes.length]);
+
+  const handleEmitLaser = useCallback(
+    (strokeId: string, points: PenPoint[]) => {
+      const stroke: LaserStroke = {
+        id: strokeId,
+        slideId: activeSlide?.id ?? '',
+        senderId: user.clientId,
+        color: '#ef4444',
+        points,
+        createdAt: Date.now(),
+      };
+      setLaserStrokes((prev) => {
+        const exists = prev.some((s) => s.id === stroke.id);
+        return exists
+          ? prev.map((s) => (s.id === stroke.id ? stroke : s))
+          : [...prev.slice(-15), stroke];
+      });
+      setNowMs(stroke.createdAt);
+      syncClientRef.current?.broadcastLaser(stroke);
+    },
+    [activeSlide?.id, user.clientId]
+  );
 
   const commitProject = useCallback(
     (updater: (prev: RaidProject) => RaidProject, recordHistory = true) => {
@@ -594,6 +641,7 @@ export const App: React.FC = () => {
         if (lower === 'v' || e.key === 'Escape') setActiveTool('select');
         else if (lower === 'l') setActiveTool('line');
         else if (lower === 'p') setActiveTool('pen');
+        else if (lower === 'k') setActiveTool('laser');
         else if (lower === 't') setActiveTool('text');
       }
     };
@@ -904,6 +952,8 @@ export const App: React.FC = () => {
               lineToolStyle={lineToolStyle}
               penColor={penColor}
               penWidth={penWidth}
+              laserStrokes={laserStrokes}
+              nowMs={nowMs}
               peers={peers}
               activeSlideId={activeSlide.id}
               onSelect={setSelectedId}
@@ -911,6 +961,7 @@ export const App: React.FC = () => {
                 handleAddObject(obj);
                 if (switchToSelect) setActiveTool('select');
               }}
+              onEmitLaser={handleEmitLaser}
               onUpdateObject={handleUpdateObject}
               onCursorMove={(c) => syncClientRef.current?.broadcastCursor(c)}
             />

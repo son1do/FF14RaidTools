@@ -7,11 +7,12 @@ import {
   CANVAS_SIZE,
   ContentCategory,
   EditorTool,
+  LaserStroke,
   PeerPresence,
   PenPoint,
   WAYMARK_STYLES,
 } from '../types/raid';
-import { createArrowObject, createPenObject, createTextObject } from '../lib/defaults';
+import { createArrowObject, createPenObject, createTextObject, uid } from '../lib/defaults';
 import { getJobIconUrl } from '../lib/jobs';
 import { getDiceStyle, TARGET_MARKER_MAP } from '../lib/markers';
 
@@ -29,10 +30,13 @@ interface RaidCanvasProps {
   lineToolStyle: 'arrow' | 'line' | 'tether';
   penColor: string;
   penWidth: number;
+  laserStrokes: LaserStroke[];
+  nowMs: number;
   peers: PeerPresence[];
   activeSlideId: string;
   onSelect: (id: string | null) => void;
   onCreateObject: (obj: BoardObject, switchToSelect?: boolean) => void;
+  onEmitLaser: (strokeId: string, points: PenPoint[]) => void;
   onUpdateObject: (id: string, patch: Partial<BoardObject>, commit?: boolean) => void;
   onCursorMove: (cursor?: { x: number; y: number }) => void;
 }
@@ -134,15 +138,19 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   lineToolStyle,
   penColor,
   penWidth,
+  laserStrokes,
+  nowMs,
   peers,
   activeSlideId,
   onSelect,
   onCreateObject,
+  onEmitLaser,
   onUpdateObject,
   onCursorMove,
 }) => {
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [draftPen, setDraftPen] = useState<PenPoint[] | null>(null);
+  const [draftLaser, setDraftLaser] = useState<{ id: string; points: PenPoint[] } | null>(null);
   const [draftLine, setDraftLine] = useState<{
     x1: number;
     y1: number;
@@ -150,6 +158,7 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
     y2: number;
   } | null>(null);
   const hasMovedRef = useRef(false);
+  const lastLaserEmitRef = useRef(0);
 
   const getSvgCoords = (e: React.PointerEvent<SVGElement>): { x: number; y: number } => {
     const svg = svgRef.current;
@@ -196,6 +205,15 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
       setDraftPen([{ x: pt.x, y: pt.y }]);
       return;
     }
+    if (activeTool === 'laser') {
+      (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+      const id = uid('laser');
+      const initialPts = [{ x: Math.round(pt.x), y: Math.round(pt.y) }];
+      setDraftLaser({ id, points: initialPts });
+      lastLaserEmitRef.current = Date.now();
+      onEmitLaser(id, initialPts);
+      return;
+    }
     if (activeTool === 'line') {
       (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
       const sx = snap(pt.x, snapToGrid);
@@ -212,6 +230,20 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
       const last = draftPen[draftPen.length - 1];
       if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 3) {
         setDraftPen((prev) => (prev ? [...prev, { x: pt.x, y: pt.y }] : prev));
+      }
+      return;
+    }
+
+    if (draftLaser) {
+      const last = draftLaser.points[draftLaser.points.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 4) {
+        const nextPts = [...draftLaser.points.slice(-60), { x: Math.round(pt.x), y: Math.round(pt.y) }];
+        setDraftLaser({ id: draftLaser.id, points: nextPts });
+        const now = Date.now();
+        if (now - lastLaserEmitRef.current >= 65) {
+          lastLaserEmitRef.current = now;
+          onEmitLaser(draftLaser.id, nextPts);
+        }
       }
       return;
     }
@@ -287,6 +319,13 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
         onCreateObject(createPenObject(draftPen, penColor, penWidth), false);
       }
       setDraftPen(null);
+      return;
+    }
+    if (draftLaser) {
+      if (draftLaser.points.length >= 1) {
+        onEmitLaser(draftLaser.id, draftLaser.points);
+      }
+      setDraftLaser(null);
       return;
     }
     if (draftLine) {
@@ -1649,7 +1688,7 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
           transformOrigin: 'center center',
         }}
         className={`h-full max-h-[780px] w-full max-w-[780px] rounded-2xl bg-[#0e1420]/90 shadow-[0_20px_60px_rgba(0,0,0,0.65)] ring-1 ring-slate-800/90 transition-transform duration-150 ${
-          activeTool === 'pen' || activeTool === 'line'
+          activeTool === 'pen' || activeTool === 'line' || activeTool === 'laser'
             ? 'cursor-crosshair'
             : activeTool === 'text'
             ? 'cursor-text'
@@ -1843,7 +1882,7 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
           })()}
         </g>
 
-        {/* Live Draft Drawing Previews (Pen / Line) */}
+        {/* Live Draft Drawing Previews (Pen / Line / Laser) */}
         <g data-export-ignore="true" pointerEvents="none">
           {draftPen && draftPen.length > 1 && (
             <polyline
@@ -1868,6 +1907,53 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
               strokeDasharray="6 4"
             />
           )}
+
+          {/* Realtime Laser Pointer Strokes (fade out smoothly over 2.2s) */}
+          {laserStrokes
+            .filter((s) => s.slideId === activeSlideId)
+            .map((stroke) => {
+              const age = Math.max(0, nowMs - stroke.createdAt);
+              const opacity = Math.max(0, 1 - age / 2200);
+              if (opacity <= 0.01 || stroke.points.length === 0) return null;
+              const ptsStr = stroke.points.map((p) => `${p.x},${p.y}`).join(' ');
+              const tip = stroke.points[stroke.points.length - 1];
+              return (
+                <g key={stroke.id} opacity={opacity} filter="url(#ff14-glow)">
+                  {stroke.points.length > 1 && (
+                    <>
+                      <polyline
+                        points={ptsStr}
+                        fill="none"
+                        stroke={stroke.color}
+                        strokeOpacity={0.42}
+                        strokeWidth={12}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <polyline
+                        points={ptsStr}
+                        fill="none"
+                        stroke={stroke.color}
+                        strokeWidth={5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <polyline
+                        points={ptsStr}
+                        fill="none"
+                        stroke="#ffffff"
+                        strokeOpacity={0.9}
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </>
+                  )}
+                  <circle cx={tip.x} cy={tip.y} r={8} fill={stroke.color} fillOpacity={0.45} />
+                  <circle cx={tip.x} cy={tip.y} r={4} fill="#ffffff" stroke={stroke.color} strokeWidth={1.8} />
+                </g>
+              );
+            })}
         </g>
 
         {/* Remote Peer Cursors */}

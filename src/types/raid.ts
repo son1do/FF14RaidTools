@@ -183,11 +183,20 @@ export interface CustomAsset {
   src: string;
 }
 
-export type EditorTool = 'select' | 'line' | 'pen' | 'text';
+export type EditorTool = 'select' | 'line' | 'pen' | 'laser' | 'text';
 
 export interface PenPoint {
   x: number;
   y: number;
+}
+
+export interface LaserStroke {
+  id: string;
+  slideId: string;
+  senderId: string;
+  color: string;
+  points: PenPoint[];
+  createdAt: number;
 }
 
 export interface PenObject extends BaseObject {

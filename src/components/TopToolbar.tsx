@@ -10,6 +10,7 @@ import {
   Minus,
   MousePointer2,
   PenTool,
+  Radio,
   Redo2,
   Shapes,
   Slice,
@@ -281,6 +282,21 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             />
           </div>
         )}
+
+        {/* Laser Pointer (Realtime VC explanation) */}
+        <button
+          type="button"
+          onClick={() => onSelectTool('laser')}
+          title="レーザーポインター (K) — 赤い光跡を全員にリアルタイム表示（数秒で消えます）"
+          className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+            activeTool === 'laser'
+              ? 'bg-red-500/25 text-red-200 ring-1 ring-red-500/60'
+              : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+          }`}
+        >
+          <Radio className="h-3.5 w-3.5 text-red-400" />
+          <span>レーザー</span>
+        </button>
 
         {/* Text */}
         <button

@@ -1,5 +1,11 @@
 import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
-import { ConnectionStatus, PeerPresence, RaidProject, SyncMode } from '../types/raid';
+import {
+  ConnectionStatus,
+  LaserStroke,
+  PeerPresence,
+  RaidProject,
+  SyncMode,
+} from '../types/raid';
 import { createInitialProject, normalizeProject, uid } from './defaults';
 
 export interface SupabaseCredentials {
@@ -109,6 +115,7 @@ export function getRoomIdFromUrl(): string {
 export interface RoomSyncCallbacks {
   onProjectUpdate: (project: RaidProject) => void;
   onPeersUpdate: (peers: PeerPresence[]) => void;
+  onLaserStroke?: (stroke: LaserStroke) => void;
   onStatusChange: (status: ConnectionStatus, mode: SyncMode, errorMessage?: string) => void;
 }
 
@@ -202,6 +209,8 @@ export class RoomSyncClient {
         } else if (msg.type === 'leave' && msg.clientId) {
           this.peersMap.delete(msg.clientId);
           this.emitPeers();
+        } else if (msg.type === 'laser_stroke' && msg.stroke) {
+          this.callbacks.onLaserStroke?.(msg.stroke as LaserStroke);
         } else if (msg.type === 'ping') {
           this.broadcastLocalPresence();
         }
@@ -314,6 +323,12 @@ export class RoomSyncClient {
             lastSeen: Date.now(),
           });
           this.emitPeers();
+        }
+      })
+      .on('broadcast', { event: 'laser_stroke' }, ({ payload }) => {
+        if (this.destroyed) return;
+        if (payload && payload.senderId !== this.user.clientId && payload.stroke) {
+          this.callbacks.onLaserStroke?.(payload.stroke as LaserStroke);
         }
       })
       .on('presence', { event: 'sync' }, () => {
@@ -450,6 +465,25 @@ export class RoomSyncClient {
       });
     } else {
       this.broadcastLocalPresence(cursor);
+    }
+  }
+
+  public broadcastLaser(stroke: LaserStroke): void {
+    if (this.mode === 'supabase') {
+      this.channel?.send({
+        type: 'broadcast',
+        event: 'laser_stroke',
+        payload: {
+          senderId: this.user.clientId,
+          stroke,
+        },
+      });
+    } else {
+      this.broadcastChannel?.postMessage({
+        type: 'laser_stroke',
+        senderId: this.user.clientId,
+        stroke,
+      });
     }
   }
 
