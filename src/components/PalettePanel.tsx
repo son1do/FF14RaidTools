@@ -70,6 +70,7 @@ import {
   DICE_NUMBERS,
   fileToCompactDataUrl,
   getDiceStyle,
+  MISC_ICON_PATHS,
   TARGET_MARKERS,
 } from '../lib/markers';
 import {
@@ -418,7 +419,7 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
             {/* AoE & Mechanics & Lines */}
             {showSection('aoe') && (
               <>
-                {matches('aoe 円 ドーナツ 扇 直線 十字 x字 安置 セーフ 範囲') && (
+                {matches('aoe 円 ドーナツ 扇 直線 十字 x字 8方向 放射 安置 セーフ 範囲') && (
                   <section>
                     <h3 className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
                       AoE（範囲攻撃・安置）
@@ -429,49 +430,57 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                         onClick={() =>
                           onAddObject(createAoeCircle(400 + jitter(), 400 + jitter()))
                         }
-                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2.5 py-2 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
+                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
                       >
-                        <Circle className="h-3.5 w-3.5 text-orange-400" />
+                        <img src="/assets/mechanics/circle-aoe.svg" alt="" className="h-5 w-5 shrink-0 object-contain" />
                         円形 AoE
                       </button>
                       <button
                         type="button"
                         onClick={() => onAddObject(createAoeDonut(400, 400))}
-                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2.5 py-2 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
+                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
                       >
-                        <Disc className="h-3.5 w-3.5 text-orange-400" />
+                        <img src="/assets/mechanics/donut.svg" alt="" className="h-5 w-5 shrink-0 object-contain" />
                         ドーナツ
                       </button>
                       <button
                         type="button"
                         onClick={() => onAddObject(createAoeCone(400, 400))}
-                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2.5 py-2 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
+                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
                       >
-                        <Slice className="h-3.5 w-3.5 text-orange-400" />
+                        <img src="/assets/mechanics/cone.svg" alt="" className="h-5 w-5 shrink-0 object-contain" />
                         扇形 AoE
                       </button>
                       <button
                         type="button"
                         onClick={() => onAddObject(createAoeLine(400, 520))}
-                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2.5 py-2 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
+                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
                       >
-                        <Minus className="h-3.5 w-3.5 -rotate-90 text-orange-400" />
+                        <img src="/assets/mechanics/rect-aoe.svg" alt="" className="h-5 w-5 shrink-0 object-contain" />
                         直線 AoE
                       </button>
                       <button
                         type="button"
                         onClick={() => onAddObject(createAoeCross(400, 400))}
-                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2.5 py-2 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
+                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
                       >
-                        <Crosshair className="h-3.5 w-3.5 text-orange-400" />
+                        <img src="/assets/mechanics/cross-aoe.svg" alt="" className="h-5 w-5 shrink-0 object-contain" />
                         十字 / X字
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAddObject(createMechanicObject('radial_cross', 400, 400))}
+                        className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
+                      >
+                        <img src="/assets/mechanics/radial-cross-aoe.svg" alt="" className="h-5 w-5 shrink-0 object-contain" />
+                        8方向十字
                       </button>
                       <button
                         type="button"
                         onClick={() =>
                           onAddObject(createAoeSafe(400 + jitter(), 400 + jitter()))
                         }
-                        className="flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-2 text-emerald-200 transition hover:bg-emerald-500/22"
+                        className="col-span-2 flex items-center justify-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1.5 text-emerald-200 transition hover:bg-emerald-500/22"
                       >
                         <Circle className="h-3.5 w-3.5 text-emerald-400" />
                         安置ゾーン
@@ -480,7 +489,7 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                   </section>
                 )}
 
-                {matches('頭割り ペア 距離減衰 散開 塔 ノックバック 視線 フレア 強攻撃 ギミック') && (
+                {matches('頭割り 直線頭割り ペア 距離減衰 渦 散開 塔 ノックバック 視線 フレア エクサフレア 時計回り 反時計回り 強攻撃 ギミック glare flare stack exaflare') && (
                   <section>
                     <h3 className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
                       ギミックマーカー
@@ -488,19 +497,30 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                     <div className="grid grid-cols-2 gap-1.5">
                       {(
                         [
-                          { kind: 'stack', label: '頭割り', icon: Users, color: 'text-yellow-400' },
+                          { kind: 'stack', label: '頭割り', imgSrc: '/assets/mechanics/stack.svg' },
+                          { kind: 'line_stack', label: '直線頭割り', imgSrc: '/assets/mechanics/line-stack-aoe.svg' },
+                          { kind: 'knockback', label: 'ノックバック', imgSrc: '/assets/mechanics/knockback-aoe.svg' },
+                          { kind: 'tower', label: '塔ギミック', imgSrc: '/assets/mechanics/tower.svg' },
+                          { kind: 'gaze', label: '視線', imgSrc: '/assets/mechanics/gaze.svg' },
+                          { kind: 'exaflare', label: 'エクサフレア', imgSrc: '/assets/mechanics/exaflare.svg' },
+                          { kind: 'proximity', label: '距離減衰 / 渦', imgSrc: '/assets/mechanics/void-vortex-aoe.svg' },
+                          { kind: 'rotate_cw', label: '時計回り (CW)', imgSrc: '/assets/mechanics/rotate-cw.svg' },
+                          { kind: 'rotate_ccw', label: '反時計回り (CCW)', imgSrc: '/assets/mechanics/rotate-ccw.svg' },
+                          { kind: 'flare', label: 'フレア', miscPath: MISC_ICON_PATHS.flare, color: 'text-orange-400' },
                           { kind: 'pair_stack', label: 'ペア頭割り', icon: Users, color: 'text-amber-300' },
-                          { kind: 'proximity', label: '距離減衰', icon: Radio, color: 'text-purple-400' },
                           { kind: 'spread', label: '散開範囲', icon: Expand, color: 'text-sky-400' },
-                          { kind: 'tower', label: '塔ギミック', icon: Flame, color: 'text-orange-400' },
-                          { kind: 'knockback', label: 'ノックバック', icon: ShieldAlert, color: 'text-blue-400' },
-                          { kind: 'gaze', label: '視線 (背面)', icon: Eye, color: 'text-red-400' },
-                          { kind: 'flare', label: 'フレア', icon: Sparkles, color: 'text-amber-400' },
                           { kind: 'tankbuster', label: 'タンク強攻撃', icon: Target, color: 'text-rose-400' },
-                        ] as { kind: MechanicKind; label: string; icon: React.ElementType; color: string }[]
+                        ] as {
+                          kind: MechanicKind;
+                          label: string;
+                          imgSrc?: string;
+                          icon?: React.ElementType;
+                          miscPath?: string;
+                          color?: string;
+                        }[]
                       )
-                        .filter((item) => matches(`${item.label} ${item.kind} ギミック`))
-                        .map(({ kind, label, icon: Icon, color }) => (
+                        .filter((item) => matches(`${item.label} ${item.kind} ギミック glare flare stack exaflare`))
+                        .map(({ kind, label, imgSrc, icon: Icon, miscPath, color }) => (
                           <button
                             key={kind}
                             type="button"
@@ -509,9 +529,17 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                                 createMechanicObject(kind, 400 + jitter(), 400 + jitter())
                               )
                             }
-                            className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2 py-2 text-[11px] text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
+                            className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-[11px] text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800"
                           >
-                            <Icon className={`h-3.5 w-3.5 shrink-0 ${color}`} />
+                            {imgSrc ? (
+                              <img src={imgSrc} alt="" className="h-5 w-5 shrink-0 object-contain" />
+                            ) : miscPath ? (
+                              <svg viewBox="0 0 12.7 12.7" className={`h-4 w-4 shrink-0 fill-current ${color}`}>
+                                <path d={miscPath} />
+                              </svg>
+                            ) : Icon ? (
+                              <Icon className={`h-3.5 w-3.5 shrink-0 ${color}`} />
+                            ) : null}
                             <span className="truncate">{label}</span>
                           </button>
                         ))}

@@ -14,7 +14,7 @@ import {
 } from '../types/raid';
 import { createArrowObject, createPenObject, createTextObject, uid } from '../lib/defaults';
 import { getJobIconUrl, getRoleTheme } from '../lib/jobs';
-import { DEBUFF_MAP, getDiceStyle, TARGET_MARKER_MAP } from '../lib/markers';
+import { DEBUFF_MAP, getDiceStyle, MISC_ICON_PATHS, TARGET_MARKER_MAP } from '../lib/markers';
 
 interface RaidCanvasProps {
   svgRef: React.RefObject<SVGSVGElement | null>;
@@ -912,61 +912,30 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
         {obj.type === 'mechanic' && (
           <g filter="url(#ff14-glow)">
             {obj.mechanicKind === 'stack' && (
-              <g>
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius}
-                  fill={obj.color}
-                  fillOpacity={0.14}
-                  stroke={obj.color}
-                  strokeWidth={2.8}
-                  strokeDasharray="8 5"
-                />
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius * 0.32}
-                  fill={obj.color}
-                  fillOpacity={0.35}
-                  stroke="#fef9c3"
-                  strokeWidth={2}
-                />
-                {[0, 90, 180, 270].map((deg) => (
-                  <g key={deg} transform={`rotate(${deg})`}>
-                    {/* Double FF14-style inward chevron arrows */}
-                    <polygon
-                      points={`0,${-obj.radius * 0.38} -10,${-obj.radius * 0.66} 10,${-obj.radius * 0.66}`}
-                      fill={obj.color}
-                      stroke="#fef9c3"
-                      strokeWidth={1.2}
-                    />
-                    <polyline
-                      points={`-12,${-obj.radius * 0.9} 0,${-obj.radius * 0.68} 12,${-obj.radius * 0.9}`}
-                      fill="none"
-                      stroke="#fef08a"
-                      strokeWidth={3.5}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </g>
-                ))}
-                <circle cx={0} cy={0} r={6} fill="#ffffff" />
-              </g>
+              <image
+                href="/assets/mechanics/stack.svg"
+                x={-obj.radius}
+                y={-obj.radius}
+                width={obj.radius * 2}
+                height={obj.radius * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
+            )}
+
+            {obj.mechanicKind === 'line_stack' && (
+              <image
+                href="/assets/mechanics/line-stack-aoe.svg"
+                x={-obj.radius}
+                y={-obj.radius}
+                width={obj.radius * 2}
+                height={obj.radius * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
             )}
 
             {obj.mechanicKind === 'pair_stack' && (
               <g>
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius}
-                  fill={obj.color}
-                  fillOpacity={0.16}
-                  stroke={obj.color}
-                  strokeWidth={2.6}
-                  strokeDasharray="6 4"
-                />
+                <circle cx={0} cy={0} r={obj.radius} fill="transparent" />
                 {[0, 180].map((deg) => (
                   <g key={deg} transform={`rotate(${deg})`}>
                     <polygon
@@ -1003,36 +972,14 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
             )}
 
             {obj.mechanicKind === 'proximity' && (
-              <g>
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius}
-                  fill="url(#ff14-prox-radial)"
-                  stroke={obj.color}
-                  strokeWidth={2.2}
-                />
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius * 0.72}
-                  fill="none"
-                  stroke="#e9d5ff"
-                  strokeOpacity={0.75}
-                  strokeWidth={2}
-                  strokeDasharray="6 5"
-                />
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius * 0.44}
-                  fill="none"
-                  stroke="#f3e8ff"
-                  strokeOpacity={0.9}
-                  strokeWidth={2}
-                />
-                <circle cx={0} cy={0} r={obj.radius * 0.2} fill="#ffffff" fillOpacity={0.95} />
-              </g>
+              <image
+                href="/assets/mechanics/void-vortex-aoe.svg"
+                x={-obj.radius}
+                y={-obj.radius}
+                width={obj.radius * 2}
+                height={obj.radius * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
             )}
 
             {obj.mechanicKind === 'spread' && (
@@ -1078,137 +1025,90 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
             )}
 
             {obj.mechanicKind === 'tower' && (
-              <g>
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius}
-                  fill={obj.color}
-                  fillOpacity={0.26}
-                  stroke={obj.color}
-                  strokeWidth={3.5}
-                />
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius * 0.78}
-                  fill="none"
-                  stroke="#fef08a"
-                  strokeWidth={2}
-                  strokeDasharray="8 4"
-                />
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius * 0.34}
-                  fill="#fef08a"
-                  fillOpacity={0.45}
-                  stroke="#ffffff"
-                  strokeWidth={2}
-                />
-                {[0, 90, 180, 270].map((deg) => (
-                  <line
-                    key={deg}
-                    x1={0}
-                    y1={-obj.radius * 0.38}
-                    x2={0}
-                    y2={-obj.radius * 0.92}
-                    stroke="#fef08a"
-                    strokeWidth={2.2}
-                    transform={`rotate(${deg})`}
-                  />
-                ))}
-              </g>
+              <image
+                href="/assets/mechanics/tower.svg"
+                x={-obj.radius}
+                y={-obj.radius}
+                width={obj.radius * 2}
+                height={obj.radius * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
             )}
 
             {obj.mechanicKind === 'knockback' && (
-              <g>
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius * 0.42}
-                  fill={obj.color}
-                  fillOpacity={0.3}
-                  stroke="#dbeafe"
-                  strokeWidth={2.2}
-                />
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius * 0.72}
-                  fill="none"
-                  stroke={obj.color}
-                  strokeOpacity={0.45}
-                  strokeWidth={1.6}
-                  strokeDasharray="5 5"
-                />
-                {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
-                  <g key={deg} transform={`rotate(${deg})`}>
-                    <line
-                      x1={0}
-                      y1={-obj.radius * 0.44}
-                      x2={0}
-                      y2={-obj.radius * 0.82}
-                      stroke={obj.color}
-                      strokeWidth={2.8}
-                      strokeLinecap="round"
-                    />
-                    <polygon
-                      points={`0,${-obj.radius} -5.5,${-obj.radius * 0.76} 5.5,${-obj.radius * 0.76}`}
-                      fill="#dbeafe"
-                    />
-                  </g>
-                ))}
-              </g>
+              <image
+                href="/assets/mechanics/knockback-aoe.svg"
+                x={-obj.radius}
+                y={-obj.radius}
+                width={obj.radius * 2}
+                height={obj.radius * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
             )}
 
             {obj.mechanicKind === 'gaze' && (
-              <g>
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius}
-                  fill={obj.color}
-                  fillOpacity={0.14}
-                  stroke={obj.color}
-                  strokeWidth={2.6}
-                  strokeDasharray="7 4"
-                />
-                {/* Menacing FF14 Look-away Eye */}
-                <path
-                  d={`M ${-obj.radius * 0.76} 0 Q 0 ${-obj.radius * 0.72} ${obj.radius * 0.76} 0 Q 0 ${obj.radius * 0.72} ${-obj.radius * 0.76} 0 Z`}
-                  fill="#1e0a14"
-                  stroke="#fca5a5"
-                  strokeWidth={2.6}
-                />
-                <circle cx={0} cy={0} r={obj.radius * 0.28} fill={obj.color} stroke="#fef2f2" strokeWidth={1.2} />
-                <ellipse cx={0} cy={0} rx={obj.radius * 0.07} ry={obj.radius * 0.24} fill="#0f172a" />
-                <circle cx={-obj.radius * 0.08} cy={-obj.radius * 0.08} r={obj.radius * 0.06} fill="#ffffff" />
-              </g>
+              <image
+                href="/assets/mechanics/gaze.svg"
+                x={-obj.radius}
+                y={-obj.radius}
+                width={obj.radius * 2}
+                height={obj.radius * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
+            )}
+
+            {obj.mechanicKind === 'exaflare' && (
+              <image
+                href="/assets/mechanics/exaflare.svg"
+                x={-obj.radius}
+                y={-obj.radius}
+                width={obj.radius * 2}
+                height={obj.radius * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
+            )}
+
+            {obj.mechanicKind === 'radial_cross' && (
+              <image
+                href="/assets/mechanics/radial-cross-aoe.svg"
+                x={-obj.radius}
+                y={-obj.radius}
+                width={obj.radius * 2}
+                height={obj.radius * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
+            )}
+
+            {obj.mechanicKind === 'rotate_cw' && (
+              <image
+                href="/assets/mechanics/rotate-cw.svg"
+                x={-obj.radius}
+                y={-obj.radius}
+                width={obj.radius * 2}
+                height={obj.radius * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
+            )}
+
+            {obj.mechanicKind === 'rotate_ccw' && (
+              <image
+                href="/assets/mechanics/rotate-ccw.svg"
+                x={-obj.radius}
+                y={-obj.radius}
+                width={obj.radius * 2}
+                height={obj.radius * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
             )}
 
             {obj.mechanicKind === 'flare' && (
               <g>
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius}
-                  fill="url(#ff14-flare-radial)"
-                  stroke={obj.color}
-                  strokeWidth={2.6}
-                />
-                {[0, 120, 240].map((deg) => (
-                  <g key={deg} transform={`rotate(${deg})`}>
-                    <polygon
-                      points={`0,${-obj.radius * 0.92} -9,${-obj.radius * 0.3} 9,${-obj.radius * 0.3}`}
-                      fill="#fef08a"
-                      fillOpacity={0.85}
-                      stroke={obj.color}
-                      strokeWidth={1.4}
-                    />
-                  </g>
-                ))}
-                <circle cx={0} cy={0} r={obj.radius * 0.22} fill="#ffffff" stroke="#fef08a" strokeWidth={2} />
+                <circle cx={0} cy={0} r={obj.radius} fill="transparent" />
+                <g
+                  transform={`translate(${-obj.radius}, ${-obj.radius}) scale(${(obj.radius * 2) / 12.7})`}
+                >
+                  <path d={MISC_ICON_PATHS.flare} fill={obj.color} />
+                </g>
               </g>
             )}
 

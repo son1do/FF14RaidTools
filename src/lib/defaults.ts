@@ -396,15 +396,20 @@ export function createAoeSafe(x = CANVAS_CENTER, y = CANVAS_CENTER): BoardObject
 
 export function createMechanicObject(mechanicKind: MechanicKind, x = CANVAS_CENTER, y = CANVAS_CENTER): BoardObject {
   const defaults: Record<MechanicKind, { radius: number; color: string }> = {
-    stack: { radius: 58, color: '#facc15' },
+    stack: { radius: 64, color: '#facc15' },
+    line_stack: { radius: 72, color: '#facc15' },
     pair_stack: { radius: 46, color: '#fbbf24' },
-    proximity: { radius: 88, color: '#c084fc' },
+    proximity: { radius: 96, color: '#c084fc' },
     spread: { radius: 74, color: '#38bdf8' },
-    tower: { radius: 46, color: '#fb923c' },
-    knockback: { radius: 66, color: '#60a5fa' },
-    gaze: { radius: 48, color: '#ef4444' },
-    flare: { radius: 74, color: '#f97316' },
+    tower: { radius: 52, color: '#fb923c' },
+    knockback: { radius: 92, color: '#60a5fa' },
+    gaze: { radius: 52, color: '#8f6df0' },
+    flare: { radius: 66, color: '#f97316' },
     tankbuster: { radius: 54, color: '#ef4444' },
+    exaflare: { radius: 64, color: '#f97316' },
+    radial_cross: { radius: 140, color: '#f97316' },
+    rotate_cw: { radius: 48, color: '#fb923c' },
+    rotate_ccw: { radius: 48, color: '#38bdf8' },
   };
   return {
     id: uid('obj'),

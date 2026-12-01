@@ -37,6 +37,7 @@ export type JobCode =
 export type WaymarkType = 'A' | 'B' | 'C' | 'D' | '1' | '2' | '3' | '4';
 export type MechanicKind =
   | 'stack'
+  | 'line_stack'
   | 'pair_stack'
   | 'proximity'
   | 'spread'
@@ -44,7 +45,11 @@ export type MechanicKind =
   | 'knockback'
   | 'gaze'
   | 'flare'
-  | 'tankbuster';
+  | 'tankbuster'
+  | 'exaflare'
+  | 'radial_cross'
+  | 'rotate_cw'
+  | 'rotate_ccw';
 
 export type TargetMarkerKind =
   | 'attack1'

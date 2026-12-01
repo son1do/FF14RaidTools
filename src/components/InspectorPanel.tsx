@@ -76,14 +76,19 @@ function getLayerDisplayName(obj: BoardObject): string {
     case 'mechanic': {
       const map = {
         stack: '頭割り',
+        line_stack: '直線頭割り',
         pair_stack: 'ペア頭割り (×2)',
-        proximity: '距離減衰',
+        proximity: '距離減衰 / 渦',
         spread: '散開範囲',
         tower: '塔ギミック',
         knockback: 'ノックバック',
         gaze: '視線',
         flare: 'フレア',
         tankbuster: 'タンク強攻撃',
+        exaflare: 'エクサフレア',
+        radial_cross: '8方向十字 AoE',
+        rotate_cw: '時計回り (CW)',
+        rotate_ccw: '反時計回り (CCW)',
       };
       return map[obj.mechanicKind];
     }
