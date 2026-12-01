@@ -9,6 +9,7 @@ import {
   FileJson,
   FolderOpen,
   Image as ImageIcon,
+  LayoutGrid,
   Share2,
   Swords,
   Wifi,
@@ -69,6 +70,7 @@ import { PalettePanel } from './components/PalettePanel';
 import { InspectorPanel } from './components/InspectorPanel';
 import { SlideDeck } from './components/SlideDeck';
 import { CloudSettingsModal } from './components/CloudSettingsModal';
+import { SheetExportModal } from './components/SheetExportModal';
 import { TopToolbar } from './components/TopToolbar';
 import {
   CATEGORY_BADGE_STYLES,
@@ -95,6 +97,7 @@ export const App: React.FC = () => {
   const [zoom, setZoom] = useState<number>(1);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isFolderModalOpen, setIsFolderModalOpen] = useState<boolean>(false);
+  const [isSheetModalOpen, setIsSheetModalOpen] = useState<boolean>(false);
   const [copiedImage, setCopiedImage] = useState<boolean>(false);
   const [laserStrokes, setLaserStrokes] = useState<LaserStroke[]>([]);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -1018,6 +1021,15 @@ export const App: React.FC = () => {
             <ImageIcon className="h-3.5 w-3.5 text-indigo-400" />
             <span className="hidden lg:inline">透過PNG</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setIsSheetModalOpen(true)}
+            title="全フェーズを1枚の攻略シートPNGとして書き出し・コピー"
+            className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#111622] px-2 py-1 text-xs text-slate-200 transition hover:border-amber-500/50 hover:bg-slate-800"
+          >
+            <LayoutGrid className="h-3.5 w-3.5 text-amber-400" />
+            <span className="hidden lg:inline">まとめシート</span>
+          </button>
 
           {!isReadOnly && (
             <>
@@ -1273,6 +1285,14 @@ export const App: React.FC = () => {
           showToast(`「${folder.name}」をJSON保存しました`);
         }}
         onImportFolderFile={handleImportFolderFile}
+      />
+
+      {/* Multi-Phase Summary Sheet Export Modal */}
+      <SheetExportModal
+        isOpen={isSheetModalOpen}
+        folder={activeFolder}
+        onClose={() => setIsSheetModalOpen(false)}
+        onNotify={showToast}
       />
 
       {/* Cloud & Share Modal */}
