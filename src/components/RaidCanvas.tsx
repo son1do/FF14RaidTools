@@ -170,6 +170,8 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   onCursorMove,
 }) => {
   const [dragState, setDragState] = useState<DragState | null>(null);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [editingTextValue, setEditingTextValue] = useState<string>('');
   const [draftPen, setDraftPen] = useState<PenPoint[] | null>(null);
   const [draftLaser, setDraftLaser] = useState<{ id: string; points: PenPoint[] } | null>(null);
   const [draftLine, setDraftLine] = useState<{
@@ -190,8 +192,34 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
     return { x, y };
   };
 
+  const commitInlineEdit = () => {
+    if (!editingTextId) return;
+    const target = objects.find((o) => o.id === editingTextId);
+    if (target?.type === 'castbar') {
+      onUpdateObject(target.id, { skillName: editingTextValue } as Partial<BoardObject>, true);
+    } else if (target?.type === 'text') {
+      onUpdateObject(target.id, { text: editingTextValue } as Partial<BoardObject>, true);
+    }
+    setEditingTextId(null);
+  };
+
+  const handleDoubleClickObject = (e: React.MouseEvent<SVGGElement>, obj: BoardObject) => {
+    if (readOnly || obj.locked) return;
+    if (obj.type === 'castbar') {
+      e.stopPropagation();
+      setEditingTextId(obj.id);
+      setEditingTextValue(obj.skillName);
+    } else if (obj.type === 'text') {
+      e.stopPropagation();
+      setEditingTextId(obj.id);
+      setEditingTextValue(obj.text);
+    }
+  };
+
   const handlePointerDownObject = (e: React.PointerEvent<SVGGElement>, obj: BoardObject) => {
     if (readOnly || activeTool !== 'select') return;
+    if (editingTextId === obj.id) return;
+    if (editingTextId) commitInlineEdit();
     e.stopPropagation();
 
     let nextSelected: string[];
@@ -700,6 +728,7 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
         transform={`translate(${obj.x}, ${obj.y}) rotate(${obj.rotation})`}
         opacity={obj.opacity}
         onPointerDown={(e) => handlePointerDownObject(e, obj)}
+        onDoubleClick={(e) => handleDoubleClickObject(e, obj)}
         className={obj.locked ? 'cursor-not-allowed' : 'cursor-move'}
       >
         {obj.type === 'aoe_circle' && (
@@ -1606,17 +1635,36 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
                 stroke="#fef08a"
                 strokeWidth={1}
               />
-              {/* Skill name */}
-              <text
-                x={-w / 2 + 28}
-                y={-h / 2 + 17}
-                dominantBaseline="central"
-                fill="#fef9c3"
-                fontSize={12.5}
-                fontWeight="800"
-              >
-                {obj.skillName}
-              </text>
+              {/* Skill name or inline input on double-click */}
+              {editingTextId === obj.id ? (
+                <foreignObject x={-w / 2 + 24} y={-h / 2 + 5} width={w - 32} height={24}>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={editingTextValue}
+                    onChange={(e) => setEditingTextValue(e.target.value)}
+                    onBlur={commitInlineEdit}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') commitInlineEdit();
+                      if (e.key === 'Escape') setEditingTextId(null);
+                    }}
+                    className="h-full w-full rounded border border-amber-400 bg-slate-950 px-1.5 text-[12px] font-bold text-amber-100 focus:outline-none"
+                  />
+                </foreignObject>
+              ) : (
+                <text
+                  x={-w / 2 + 28}
+                  y={-h / 2 + 17}
+                  dominantBaseline="central"
+                  fill="#fef9c3"
+                  fontSize={12.5}
+                  fontWeight="800"
+                >
+                  {obj.skillName}
+                </text>
+              )}
               {/* Progress bar track */}
               <rect
                 x={-barW / 2}
@@ -1731,17 +1779,36 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
               stroke="rgba(148, 163, 184, 0.35)"
               strokeWidth={1.2}
             />
-            <text
-              x={0}
-              y={1}
-              textAnchor="middle"
-              dominantBaseline="central"
-              fill={obj.color}
-              fontSize={obj.fontSize}
-              fontWeight="600"
-            >
-              {obj.text}
-            </text>
+            {editingTextId === obj.id ? (
+              <foreignObject x={-110} y={-obj.fontSize * 0.85} width={220} height={obj.fontSize * 1.7}>
+                <input
+                  type="text"
+                  autoFocus
+                  value={editingTextValue}
+                  onChange={(e) => setEditingTextValue(e.target.value)}
+                  onBlur={commitInlineEdit}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') commitInlineEdit();
+                    if (e.key === 'Escape') setEditingTextId(null);
+                  }}
+                  className="h-full w-full rounded border border-indigo-400 bg-slate-950 px-2 text-center text-sm font-semibold text-white focus:outline-none"
+                />
+              </foreignObject>
+            ) : (
+              <text
+                x={0}
+                y={1}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill={obj.color}
+                fontSize={obj.fontSize}
+                fontWeight="600"
+              >
+                {obj.text}
+              </text>
+            )}
           </g>
         )}
 

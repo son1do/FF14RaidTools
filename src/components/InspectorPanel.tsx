@@ -625,6 +625,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </div>
 
+            {/* Quick Text / Castbar Skill Name at the very top for instant editing */}
+            {obj.type === 'castbar' && (
+              <div className="mb-3 rounded-lg border border-amber-500/35 bg-[#0b0f17] p-2">
+                <label className="mb-1 block text-[11px] font-semibold text-amber-300">
+                  詠唱技名（ダブルクリックでも編集可）
+                </label>
+                <input
+                  type="text"
+                  value={obj.skillName}
+                  onChange={(e) => update({ skillName: e.target.value } as Partial<BoardObject>)}
+                  placeholder="例: 詠唱：〇〇〇〇"
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+            )}
+
             {/* Position */}
             <div className="mb-3 grid grid-cols-2 gap-2">
               <div>
@@ -997,15 +1013,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             {obj.type === 'castbar' && (
               <>
-                <div className="mb-3">
-                  <label className="mb-1 block text-[11px] text-slate-400">詠唱技名</label>
-                  <input
-                    type="text"
-                    value={obj.skillName}
-                    onChange={(e) => update({ skillName: e.target.value } as Partial<BoardObject>)}
-                    className="w-full rounded border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-slate-100"
-                  />
-                </div>
                 <div className="mb-3">
                   <div className="mb-1 flex justify-between text-[11px] text-slate-400">
                     <span>詠唱ゲージ進捗</span>
