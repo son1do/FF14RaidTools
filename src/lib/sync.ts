@@ -1,6 +1,6 @@
 import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import { ConnectionStatus, PeerPresence, RaidProject, SyncMode } from '../types/raid';
-import { createInitialProject, uid } from './defaults';
+import { createInitialProject, normalizeProject, uid } from './defaults';
 
 export interface SupabaseCredentials {
   url: string;
@@ -156,9 +156,13 @@ export class RoomSyncClient {
     try {
       const raw = localStorage.getItem(`${LOCAL_ROOM_PREFIX}${this.roomId}`);
       if (raw) {
-        const parsed = JSON.parse(raw) as RaidProject;
-        if (parsed && Array.isArray(parsed.slides) && parsed.slides.length > 0) {
-          return parsed;
+        const parsed = JSON.parse(raw) as Partial<RaidProject>;
+        if (
+          parsed &&
+          ((Array.isArray(parsed.folders) && parsed.folders.length > 0) ||
+            (Array.isArray(parsed.slides) && parsed.slides.length > 0))
+        ) {
+          return normalizeProject(parsed, this.roomId);
         }
       }
     } catch {
@@ -179,7 +183,7 @@ export class RoomSyncClient {
 
   private connectLocal(): RaidProject {
     const project = this.loadLocalProject();
-    this.currentSlideId = project.slides[0]?.id ?? '';
+    this.currentSlideId = project.folders[0]?.slides[0]?.id ?? '';
 
     if (typeof BroadcastChannel !== 'undefined') {
       this.broadcastChannel = new BroadcastChannel(`ff14_raid_sync_${this.roomId}`);
@@ -189,8 +193,9 @@ export class RoomSyncClient {
         if (!msg || msg.senderId === this.user.clientId) return;
 
         if (msg.type === 'project_update' && msg.project) {
-          this.saveLocalProject(msg.project);
-          this.callbacks.onProjectUpdate(msg.project);
+          const normalized = normalizeProject(msg.project, this.roomId);
+          this.saveLocalProject(normalized);
+          this.callbacks.onProjectUpdate(normalized);
         } else if (msg.type === 'presence' && msg.peer) {
           this.peersMap.set(msg.peer.clientId, { ...msg.peer, lastSeen: Date.now() });
           this.emitPeers();
@@ -263,8 +268,8 @@ export class RoomSyncClient {
       throw new Error(`DB読み込みエラー: ${error.message}`);
     }
 
-    if (data && data.data && Array.isArray((data.data as RaidProject).slides)) {
-      project = data.data as RaidProject;
+    if (data && data.data) {
+      project = normalizeProject(data.data as Partial<RaidProject>, this.roomId);
     } else {
       project = createInitialProject(this.roomId);
       const { error: upsertErr } = await this.supabase.from('raid_rooms').upsert({
@@ -277,7 +282,7 @@ export class RoomSyncClient {
       }
     }
 
-    this.currentSlideId = project.slides[0]?.id ?? '';
+    this.currentSlideId = project.folders[0]?.slides[0]?.id ?? '';
 
     // 2. Join Realtime channel for Broadcast + Presence
     this.channel = this.supabase.channel(`raid-room:${this.roomId}`, {
@@ -291,8 +296,9 @@ export class RoomSyncClient {
       .on('broadcast', { event: 'project_update' }, ({ payload }) => {
         if (this.destroyed) return;
         if (payload && payload.senderId !== this.user.clientId && payload.project) {
-          this.saveLocalProject(payload.project);
-          this.callbacks.onProjectUpdate(payload.project as RaidProject);
+          const normalized = normalizeProject(payload.project as Partial<RaidProject>, this.roomId);
+          this.saveLocalProject(normalized);
+          this.callbacks.onProjectUpdate(normalized);
         }
       })
       .on('broadcast', { event: 'cursor_move' }, ({ payload }) => {

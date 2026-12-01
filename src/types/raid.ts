@@ -12,8 +12,60 @@ export interface ArenaConfig {
 }
 
 export type RoleType = 'MT' | 'ST' | 'H1' | 'H2' | 'D1' | 'D2' | 'D3' | 'D4';
+export type JobCode =
+  | 'PLD'
+  | 'WAR'
+  | 'DRK'
+  | 'GNB'
+  | 'WHM'
+  | 'SCH'
+  | 'AST'
+  | 'SGE'
+  | 'MNK'
+  | 'DRG'
+  | 'NIN'
+  | 'SAM'
+  | 'RPR'
+  | 'VPR'
+  | 'BRD'
+  | 'MCH'
+  | 'DNC'
+  | 'BLM'
+  | 'SMN'
+  | 'RDM'
+  | 'PCT';
 export type WaymarkType = 'A' | 'B' | 'C' | 'D' | '1' | '2' | '3' | '4';
-export type MechanicKind = 'stack' | 'proximity' | 'spread' | 'tower' | 'knockback';
+export type MechanicKind =
+  | 'stack'
+  | 'pair_stack'
+  | 'proximity'
+  | 'spread'
+  | 'tower'
+  | 'knockback'
+  | 'gaze'
+  | 'flare'
+  | 'tankbuster';
+
+export type TargetMarkerKind =
+  | 'attack1'
+  | 'attack2'
+  | 'attack3'
+  | 'attack4'
+  | 'attack5'
+  | 'attack6'
+  | 'attack7'
+  | 'attack8'
+  | 'bind1'
+  | 'bind2'
+  | 'bind3'
+  | 'ignore1'
+  | 'ignore2'
+  | 'circle'
+  | 'cross'
+  | 'triangle'
+  | 'square';
+
+export type DiceNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export interface BaseObject {
   id: string;
@@ -23,11 +75,13 @@ export interface BaseObject {
   opacity: number;
   label?: string;
   locked?: boolean;
+  hidden?: boolean;
 }
 
 export interface RoleObject extends BaseObject {
   type: 'role';
   roleType: RoleType;
+  job?: JobCode;
   size: number;
   color: string;
 }
@@ -72,6 +126,19 @@ export interface AoeLineObject extends BaseObject {
   color: string;
 }
 
+export interface AoeCrossObject extends BaseObject {
+  type: 'aoe_cross';
+  width: number;
+  length: number;
+  color: string;
+}
+
+export interface AoeSafeObject extends BaseObject {
+  type: 'aoe_safe';
+  radius: number;
+  color: string;
+}
+
 export interface MechanicObject extends BaseObject {
   type: 'mechanic';
   mechanicKind: MechanicKind;
@@ -79,13 +146,55 @@ export interface MechanicObject extends BaseObject {
   color: string;
 }
 
+export type LineStrokeStyle = 'solid' | 'dashed' | 'dotted';
+
 export interface ArrowObject extends BaseObject {
   type: 'arrow';
+  style?: 'arrow' | 'tether' | 'line';
+  strokeStyle?: LineStrokeStyle;
   endX: number;
   endY: number;
   color: string;
   strokeWidth: number;
   dashed: boolean;
+}
+
+export interface TargetMarkerObject extends BaseObject {
+  type: 'marker';
+  markerKind: TargetMarkerKind;
+  size: number;
+}
+
+export interface DiceObject extends BaseObject {
+  type: 'dice';
+  value: DiceNumber;
+  size: number;
+}
+
+export interface CustomImageObject extends BaseObject {
+  type: 'image';
+  src: string;
+  size: number;
+}
+
+export interface CustomAsset {
+  id: string;
+  name: string;
+  src: string;
+}
+
+export type EditorTool = 'select' | 'line' | 'pen' | 'text';
+
+export interface PenPoint {
+  x: number;
+  y: number;
+}
+
+export interface PenObject extends BaseObject {
+  type: 'pen';
+  points: PenPoint[]; // relative to (x, y)
+  color: string;
+  strokeWidth: number;
 }
 
 export interface TextObject extends BaseObject {
@@ -104,8 +213,14 @@ export type BoardObject =
   | AoeDonutObject
   | AoeConeObject
   | AoeLineObject
+  | AoeCrossObject
+  | AoeSafeObject
   | MechanicObject
   | ArrowObject
+  | TargetMarkerObject
+  | DiceObject
+  | CustomImageObject
+  | PenObject
   | TextObject;
 
 export interface Slide {
@@ -115,11 +230,24 @@ export interface Slide {
   objects: BoardObject[];
 }
 
+export type ContentCategory = '零式' | '絶' | '極' | 'その他';
+
+export interface RaidContentFolder {
+  id: string;
+  name: string;
+  category: ContentCategory;
+  arena: ArenaConfig;
+  slides: Slide[];
+}
+
 export interface RaidProject {
   id: string;
   name: string;
-  arena: ArenaConfig;
-  slides: Slide[];
+  folders: RaidContentFolder[];
+  // Legacy fields kept optional for backward compatibility during migration
+  arena?: ArenaConfig;
+  slides?: Slide[];
+  customAssets?: CustomAsset[];
   updatedAt: number;
   version: number;
 }
@@ -128,6 +256,7 @@ export interface PeerPresence {
   clientId: string;
   name: string;
   color: string;
+  folderId?: string;
   slideId: string;
   cursor?: { x: number; y: number };
   lastSeen: number;

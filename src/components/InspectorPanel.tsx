@@ -1,10 +1,26 @@
-import React, { useRef } from 'react';
-import { Copy, ImagePlus, Lock, Trash2, Unlock, X } from 'lucide-react';
-import { ArenaConfig, BoardObject } from '../types/raid';
+import React, { useRef, useState } from 'react';
+import {
+  Copy,
+  Eye,
+  EyeOff,
+  ImagePlus,
+  Layers,
+  Lock,
+  SlidersHorizontal,
+  Trash2,
+  Unlock,
+  X,
+} from 'lucide-react';
+import { ArenaConfig, BoardObject, JobCode, LineStrokeStyle } from '../types/raid';
+import { JOB_MAP, JobBadgeIcon, JOBS } from '../lib/jobs';
+import { TARGET_MARKER_MAP } from '../lib/markers';
 
 interface InspectorPanelProps {
+  objects: BoardObject[];
+  selectedId: string | null;
   selectedObject: BoardObject | null;
   arena: ArenaConfig;
+  onSelect: (id: string | null) => void;
   onUpdateObject: (id: string, patch: Partial<BoardObject>, commit?: boolean) => void;
   onDuplicateObject: (id: string) => void;
   onDeleteObject: (id: string) => void;
@@ -23,14 +39,69 @@ const PRESET_COLORS = [
   '#f8fafc',
 ];
 
+function getLayerDisplayName(obj: BoardObject): string {
+  switch (obj.type) {
+    case 'role':
+      return obj.job
+        ? `${JOB_MAP[obj.job].nameJa} (${obj.label || obj.roleType})`
+        : `ロール: ${obj.label || obj.roleType}`;
+    case 'boss':
+      return `${obj.bossKind === 'boss' ? 'BOSS' : 'ADD'}: ${obj.label || ''}`;
+    case 'waymark':
+      return `フィールドマーカー ${obj.waymarkType}`;
+    case 'aoe_circle':
+      return '円形 AoE';
+    case 'aoe_donut':
+      return 'ドーナツ AoE';
+    case 'aoe_cone':
+      return `扇形 AoE (${obj.angle}°)`;
+    case 'aoe_line':
+      return '直線 AoE';
+    case 'aoe_cross':
+      return '十字 / X字 AoE';
+    case 'aoe_safe':
+      return `安置: ${obj.label || '安置'}`;
+    case 'mechanic': {
+      const map = {
+        stack: '頭割り',
+        pair_stack: 'ペア頭割り (×2)',
+        proximity: '距離減衰',
+        spread: '散開範囲',
+        tower: '塔ギミック',
+        knockback: 'ノックバック',
+        gaze: '視線',
+        flare: 'フレア',
+        tankbuster: 'タンク強攻撃',
+      };
+      return map[obj.mechanicKind];
+    }
+    case 'arrow':
+      return obj.style === 'tether' ? '線 (テザー)' : obj.style === 'line' ? '直線' : '移動矢印';
+    case 'marker':
+      return `頭上: ${TARGET_MARKER_MAP[obj.markerKind].label}`;
+    case 'dice':
+      return `サイコロ ${obj.value}`;
+    case 'image':
+      return `画像: ${obj.label || 'カスタム'}`;
+    case 'pen':
+      return 'ペン描画';
+    case 'text':
+      return `テキスト: ${obj.text.slice(0, 12)}`;
+  }
+}
+
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  objects,
+  selectedId,
   selectedObject,
   arena,
+  onSelect,
   onUpdateObject,
   onDuplicateObject,
   onDeleteObject,
   onUpdateArena,
 }) => {
+  const [rightTab, setRightTab] = useState<'props' | 'layers'>('props');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleBgUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -46,506 +117,760 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     e.target.value = '';
   };
 
-  if (!selectedObject) {
-    return (
-      <aside className="flex h-full w-68 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-slate-900/90 p-3 text-xs">
-        <h2 className="mb-3 font-semibold tracking-wider text-slate-300 uppercase">アリーナ設定</h2>
+  return (
+    <aside className="flex h-full w-72 shrink-0 flex-col border-l border-slate-800/90 bg-[#111622] text-xs">
+      {/* Top 2 Tabs: Properties / Layers (RaidCanvas style) */}
+      <div className="grid grid-cols-2 gap-1 border-b border-slate-800/90 bg-[#0d111a] p-1.5">
+        <button
+          type="button"
+          onClick={() => setRightTab('props')}
+          className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[11px] font-semibold transition ${
+            rightTab === 'props'
+              ? 'bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-500/50'
+              : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
+          }`}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          {selectedObject ? 'プロパティ' : 'フィールド'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setRightTab('layers')}
+          className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[11px] font-semibold transition ${
+            rightTab === 'layers'
+              ? 'bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-500/50'
+              : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
+          }`}
+        >
+          <Layers className="h-3.5 w-3.5" />
+          レイヤー ({objects.length})
+        </button>
+      </div>
 
-        {/* Shape */}
-        <div className="mb-3">
-          <label className="mb-1.5 block text-[11px] text-slate-400">フィールド形状</label>
-          <div className="grid grid-cols-2 gap-1.5">
-            {(['circle', 'square'] as const).map((shape) => (
-              <button
-                key={shape}
-                type="button"
-                onClick={() => onUpdateArena({ shape })}
-                className={`rounded-md border py-1.5 font-medium transition ${
-                  arena.shape === shape
-                    ? 'border-amber-500 bg-amber-500/20 text-amber-200'
-                    : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                {shape === 'circle' ? '円形アリーナ' : '正方形アリーナ'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Size */}
-        <div className="mb-3">
-          <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-            <span>アリーナサイズ</span>
-            <span className="font-mono text-slate-300">{arena.size}px</span>
-          </div>
-          <input
-            type="range"
-            min={440}
-            max={720}
-            step={20}
-            value={arena.size}
-            onChange={(e) => onUpdateArena({ size: Number(e.target.value) })}
-            className="w-full accent-amber-500"
-          />
-        </div>
-
-        {/* Grid */}
-        <div className="mb-3 space-y-2 rounded-lg border border-slate-800 bg-slate-950/50 p-2.5">
-          <label className="flex cursor-pointer items-center justify-between">
-            <span className="text-slate-300">グリッドを表示</span>
-            <input
-              type="checkbox"
-              checked={arena.gridEnabled}
-              onChange={(e) => onUpdateArena({ gridEnabled: e.target.checked })}
-              className="h-4 w-4 accent-amber-500"
-            />
-          </label>
-          {arena.gridEnabled && (
-            <div>
-              <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-                <span>分割数</span>
-                <span className="font-mono text-slate-300">{arena.gridDivisions}</span>
-              </div>
-              <div className="grid grid-cols-4 gap-1">
-                {[4, 8, 12, 16].map((div) => (
-                  <button
-                    key={div}
-                    type="button"
-                    onClick={() => onUpdateArena({ gridDivisions: div })}
-                    className={`rounded border py-1 text-[11px] ${
-                      arena.gridDivisions === div
-                        ? 'border-amber-500 bg-amber-500/20 text-amber-200'
-                        : 'border-slate-700 bg-slate-800 text-slate-400'
-                    }`}
+      {/* LAYERS TAB */}
+      {rightTab === 'layers' && (
+        <div className="flex-1 overflow-y-auto p-2.5">
+          {objects.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-800 p-4 text-center text-[11px] text-slate-500">
+              オブジェクトがありません
+            </div>
+          ) : (
+            <div className="space-y-1">
+              {[...objects].reverse().map((item) => {
+                const isSelected = item.id === selectedId;
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => onSelect(item.id)}
+                    className={`flex cursor-pointer items-center justify-between gap-1 rounded-md border px-2 py-1.5 transition ${
+                      isSelected
+                        ? 'border-indigo-500/60 bg-indigo-500/15 text-indigo-100'
+                        : 'border-slate-800/80 bg-[#0b0f17] text-slate-300 hover:border-slate-700 hover:bg-slate-800/60'
+                    } ${item.hidden ? 'opacity-50' : ''}`}
                   >
-                    {div}
-                  </button>
-                ))}
-              </div>
+                    <span className="truncate text-[11px] font-medium">
+                      {getLayerDisplayName(item)}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUpdateObject(item.id, { hidden: !item.hidden }, true);
+                        }}
+                        title={item.hidden ? '表示する' : '非表示にする'}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-700 hover:text-white"
+                      >
+                        {item.hidden ? (
+                          <EyeOff className="h-3 w-3 text-slate-500" />
+                        ) : (
+                          <Eye className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUpdateObject(item.id, { locked: !item.locked }, true);
+                        }}
+                        title={item.locked ? 'ロック解除' : 'ロック'}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-700 hover:text-white"
+                      >
+                        {item.locked ? (
+                          <Lock className="h-3 w-3 text-amber-400" />
+                        ) : (
+                          <Unlock className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteObject(item.id);
+                        }}
+                        title="削除"
+                        className="rounded p-1 text-red-400 hover:bg-red-500/20"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
-          <label className="flex cursor-pointer items-center justify-between pt-1">
-            <span className="text-slate-300">方角ラベル (N/E/S/W)</span>
-            <input
-              type="checkbox"
-              checked={arena.showCardinals}
-              onChange={(e) => onUpdateArena({ showCardinals: e.target.checked })}
-              className="h-4 w-4 accent-amber-500"
-            />
-          </label>
         </div>
+      )}
 
-        {/* Background Color */}
-        <div className="mb-3">
-          <label className="mb-1.5 block text-[11px] text-slate-400">フィールド背景色</label>
-          <div className="flex items-center gap-2">
-            <input
-              type="color"
-              value={arena.backgroundColor}
-              onChange={(e) => onUpdateArena({ backgroundColor: e.target.value })}
-              className="h-7 w-9 cursor-pointer rounded border border-slate-700 bg-transparent"
-            />
-            <span className="font-mono text-[11px] text-slate-400">{arena.backgroundColor}</span>
+      {/* PROPERTIES / ARENA TAB */}
+      {rightTab === 'props' && !selectedObject && (
+        <div className="flex flex-1 flex-col overflow-y-auto p-3">
+          <h2 className="mb-3 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+            フィールド設定
+          </h2>
+
+          {/* Shape */}
+          <div className="mb-3">
+            <label className="mb-1.5 block text-[11px] text-slate-400">形状</label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['circle', 'square'] as const).map((shape) => (
+                <button
+                  key={shape}
+                  type="button"
+                  onClick={() => onUpdateArena({ shape })}
+                  className={`rounded-md border py-1.5 font-medium transition ${
+                    arena.shape === shape
+                      ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+                      : 'border-slate-800 bg-[#0b0f17] text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {shape === 'circle' ? '円形アリーナ' : '正方形アリーナ'}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
 
-        {/* Background Image */}
-        <div className="mb-3 rounded-lg border border-slate-800 bg-slate-950/50 p-2.5">
-          <label className="mb-2 block text-[11px] text-slate-400">背景画像（床模様・SS等）</label>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleBgUpload}
-            className="hidden"
-          />
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 py-1.5 text-slate-200 transition hover:bg-slate-700"
-            >
-              <ImagePlus className="h-3.5 w-3.5 text-amber-400" />
-              画像を選択
-            </button>
-            {arena.backgroundImage && (
+          {/* Size */}
+          <div className="mb-3">
+            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+              <span>フィールドサイズ</span>
+              <span className="font-mono text-slate-300">{arena.size}px</span>
+            </div>
+            <input
+              type="range"
+              min={440}
+              max={720}
+              step={20}
+              value={arena.size}
+              onChange={(e) => onUpdateArena({ size: Number(e.target.value) })}
+              className="w-full accent-indigo-500"
+            />
+          </div>
+
+          {/* Grid */}
+          <div className="mb-3 space-y-2 rounded-lg border border-slate-800 bg-[#0b0f17] p-2.5">
+            <label className="flex cursor-pointer items-center justify-between">
+              <span className="text-slate-300">グリッド線を表示</span>
+              <input
+                type="checkbox"
+                checked={arena.gridEnabled}
+                onChange={(e) => onUpdateArena({ gridEnabled: e.target.checked })}
+                className="h-4 w-4 accent-indigo-500"
+              />
+            </label>
+            {arena.gridEnabled && (
+              <div>
+                <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                  <span>分割数</span>
+                  <span className="font-mono text-slate-300">{arena.gridDivisions}</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {[4, 8, 12, 16].map((div) => (
+                    <button
+                      key={div}
+                      type="button"
+                      onClick={() => onUpdateArena({ gridDivisions: div })}
+                      className={`rounded border py-1 text-[11px] ${
+                        arena.gridDivisions === div
+                          ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+                          : 'border-slate-800 bg-slate-900 text-slate-400'
+                      }`}
+                    >
+                      {div}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <label className="flex cursor-pointer items-center justify-between pt-1">
+              <span className="text-slate-300">方角ラベル (N/E/S/W)</span>
+              <input
+                type="checkbox"
+                checked={arena.showCardinals}
+                onChange={(e) => onUpdateArena({ showCardinals: e.target.checked })}
+                className="h-4 w-4 accent-indigo-500"
+              />
+            </label>
+          </div>
+
+          {/* Background Color */}
+          <div className="mb-3">
+            <label className="mb-1.5 block text-[11px] text-slate-400">フィールド背景色</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={arena.backgroundColor}
+                onChange={(e) => onUpdateArena({ backgroundColor: e.target.value })}
+                className="h-7 w-9 cursor-pointer rounded border border-slate-700 bg-transparent"
+              />
+              <span className="font-mono text-[11px] text-slate-400">{arena.backgroundColor}</span>
+            </div>
+          </div>
+
+          {/* Background Image */}
+          <div className="mb-3 rounded-lg border border-slate-800 bg-[#0b0f17] p-2.5">
+            <label className="mb-2 block text-[11px] text-slate-400">背景画像（床模様・SS等）</label>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleBgUpload}
+              className="hidden"
+            />
+            <div className="flex gap-1.5">
               <button
                 type="button"
-                onClick={() => onUpdateArena({ backgroundImage: undefined })}
-                title="背景画像を削除"
-                className="rounded-md border border-red-500/40 bg-red-500/10 px-2 text-red-300 hover:bg-red-500/20"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 py-1.5 text-slate-200 transition hover:bg-slate-700"
               >
-                <X className="h-3.5 w-3.5" />
+                <ImagePlus className="h-3.5 w-3.5 text-indigo-400" />
+                画像を選択
               </button>
+              {arena.backgroundImage && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateArena({ backgroundImage: undefined })}
+                  title="背景画像を削除"
+                  className="rounded-md border border-red-500/40 bg-red-500/10 px-2 text-red-300 hover:bg-red-500/20"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            {arena.backgroundImage && (
+              <div className="mt-2.5">
+                <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                  <span>背景画像の不透明度</span>
+                  <span className="font-mono text-slate-300">
+                    {Math.round(arena.backgroundOpacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={arena.backgroundOpacity}
+                  onChange={(e) => onUpdateArena({ backgroundOpacity: Number(e.target.value) })}
+                  className="w-full accent-indigo-500"
+                />
+              </div>
             )}
           </div>
-          {arena.backgroundImage && (
-            <div className="mt-2.5">
+
+          <div className="mt-auto rounded-lg border border-slate-800/80 bg-[#0b0f17] p-2.5 text-[10px] leading-relaxed text-slate-400">
+            <p className="mb-1 font-semibold text-slate-300">ショートカット</p>
+            <ul className="space-y-0.5">
+              <li>• <kbd className="rounded bg-slate-800 px-1">/</kbd> : 素材をクイック検索</li>
+              <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+Z/Y</kbd> : 元に戻す / やり直す</li>
+              <li>• <kbd className="rounded bg-slate-800 px-1">Ctrl+D</kbd> : 選択オブジェクト複製</li>
+              <li>• <kbd className="rounded bg-slate-800 px-1">Delete</kbd> : 選択オブジェクト削除</li>
+              <li>• <kbd className="rounded bg-slate-800 px-1">Shift</kbd> + 回転 : 15°スナップ</li>
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {rightTab === 'props' && selectedObject && (() => {
+        const obj = selectedObject;
+        const update = (patch: Partial<BoardObject>) => onUpdateObject(obj.id, patch, true);
+
+        return (
+          <div className="flex flex-1 flex-col overflow-y-auto p-3">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="truncate font-semibold text-indigo-200">
+                {getLayerDisplayName(obj)}
+              </span>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => update({ hidden: !obj.hidden })}
+                  title={obj.hidden ? '表示する' : '非表示'}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                >
+                  {obj.hidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => update({ locked: !obj.locked })}
+                  title={obj.locked ? 'ロック解除' : '位置をロック'}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                >
+                  {obj.locked ? (
+                    <Lock className="h-3.5 w-3.5 text-amber-400" />
+                  ) : (
+                    <Unlock className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDuplicateObject(obj.id)}
+                  title="複製 (Ctrl+D)"
+                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteObject(obj.id)}
+                  title="削除 (Delete)"
+                  className="rounded p-1 text-red-400 hover:bg-red-500/20 hover:text-red-300"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Position */}
+            <div className="mb-3 grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">X 座標</label>
+                <input
+                  type="number"
+                  value={Math.round(obj.x)}
+                  onChange={(e) => update({ x: Number(e.target.value) })}
+                  className="w-full rounded border border-slate-800 bg-[#0b0f17] px-2 py-1 font-mono text-slate-200"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">Y 座標</label>
+                <input
+                  type="number"
+                  value={Math.round(obj.y)}
+                  onChange={(e) => update({ y: Number(e.target.value) })}
+                  className="w-full rounded border border-slate-800 bg-[#0b0f17] px-2 py-1 font-mono text-slate-200"
+                />
+              </div>
+            </div>
+
+            {/* Rotation */}
+            {obj.type !== 'arrow' && (
+              <div className="mb-3">
+                <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                  <span>角度</span>
+                  <span className="font-mono text-slate-300">{obj.rotation}°</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={359}
+                  value={obj.rotation}
+                  onChange={(e) => update({ rotation: Number(e.target.value) })}
+                  className="w-full accent-indigo-500"
+                />
+              </div>
+            )}
+
+            {/* Opacity */}
+            <div className="mb-3">
               <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-                <span>背景画像の不透明度</span>
-                <span className="font-mono text-slate-300">
-                  {Math.round(arena.backgroundOpacity * 100)}%
-                </span>
+                <span>不透明度</span>
+                <span className="font-mono text-slate-300">{Math.round(obj.opacity * 100)}%</span>
               </div>
               <input
                 type="range"
                 min={0.1}
                 max={1}
                 step={0.05}
-                value={arena.backgroundOpacity}
-                onChange={(e) => onUpdateArena({ backgroundOpacity: Number(e.target.value) })}
-                className="w-full accent-amber-500"
+                value={obj.opacity}
+                onChange={(e) => update({ opacity: Number(e.target.value) })}
+                className="w-full accent-indigo-500"
               />
             </div>
-          )}
-        </div>
 
-        <div className="mt-auto rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5 text-[11px] leading-relaxed text-slate-400">
-          <p className="mb-1 font-medium text-slate-300">ショートカット</p>
-          <ul className="space-y-0.5">
-            <li>• Ctrl+Z / Ctrl+Y : 元に戻す / やり直す</li>
-            <li>• Ctrl+D : 選択オブジェクトを複製</li>
-            <li>• Delete : 選択オブジェクトを削除</li>
-            <li>• Shift+回転ドラッグ : 15°刻み</li>
-          </ul>
-        </div>
-      </aside>
-    );
-  }
+            {/* Job Assignment */}
+            {obj.type === 'role' && (
+              <div className="mb-3 rounded-lg border border-slate-800 bg-[#0b0f17] p-2">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-[11px] font-medium text-slate-400">ジョブアイコン</label>
+                  {obj.job && (
+                    <button
+                      type="button"
+                      onClick={() => update({ job: undefined } as Partial<BoardObject>)}
+                      className="text-[10px] text-slate-400 hover:text-indigo-300"
+                    >
+                      ロールに戻す
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {JOBS.map((j) => {
+                    const active = obj.job === j.code;
+                    return (
+                      <button
+                        key={j.code}
+                        type="button"
+                        title={`${j.nameJa} (${j.code})`}
+                        onClick={() =>
+                          update({
+                            job: j.code as JobCode,
+                            color: JOB_MAP[j.code].color,
+                          } as Partial<BoardObject>)
+                        }
+                        className={`flex items-center justify-center rounded p-0.5 transition ${
+                          active
+                            ? 'bg-indigo-500/30 ring-1 ring-indigo-400'
+                            : 'hover:bg-slate-800'
+                        }`}
+                      >
+                        <JobBadgeIcon code={j.code} size={22} />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-  const obj = selectedObject;
+            {(obj.type === 'role' || obj.type === 'boss' || obj.type === 'image' || obj.type === 'aoe_safe') && (
+              <div className="mb-3">
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  表示ラベル
+                  {obj.type === 'role' && obj.job ? '（空欄で非表示）' : obj.type === 'image' ? '（任意）' : ''}
+                </label>
+                <input
+                  type="text"
+                  value={
+                    obj.label ??
+                    (obj.type === 'role'
+                      ? obj.roleType
+                      : obj.type === 'boss'
+                      ? obj.bossKind.toUpperCase()
+                      : obj.type === 'aoe_safe'
+                      ? '安置'
+                      : '')
+                  }
+                  onChange={(e) => update({ label: e.target.value })}
+                  placeholder={obj.type === 'role' && obj.job ? '例: MT, D4, PLD' : ''}
+                  className="w-full rounded border border-slate-800 bg-[#0b0f17] px-2 py-1 text-slate-200"
+                />
+              </div>
+            )}
 
-  const update = (patch: Partial<BoardObject>) => {
-    onUpdateObject(obj.id, patch, true);
-  };
+            {(obj.type === 'role' ||
+              obj.type === 'waymark' ||
+              obj.type === 'marker' ||
+              obj.type === 'dice' ||
+              obj.type === 'image') && (
+              <div className="mb-3">
+                <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                  <span>サイズ</span>
+                  <span className="font-mono text-slate-300">{obj.size}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={16}
+                  max={obj.type === 'image' ? 180 : 64}
+                  value={obj.size}
+                  onChange={(e) => update({ size: Number(e.target.value) } as Partial<BoardObject>)}
+                  className="w-full accent-indigo-500"
+                />
+              </div>
+            )}
 
-  return (
-    <aside className="flex h-full w-68 shrink-0 flex-col overflow-y-auto border-l border-slate-800 bg-slate-900/90 p-3 text-xs">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="font-semibold tracking-wider text-amber-300 uppercase">プロパティ</h2>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => update({ locked: !obj.locked })}
-            title={obj.locked ? 'ロック解除' : '位置をロック'}
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-          >
-            {obj.locked ? <Lock className="h-3.5 w-3.5 text-amber-400" /> : <Unlock className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => onDuplicateObject(obj.id)}
-            title="複製 (Ctrl+D)"
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-          >
-            <Copy className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onDeleteObject(obj.id)}
-            title="削除 (Delete)"
-            className="rounded p-1 text-red-400 hover:bg-red-500/20 hover:text-red-300"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
+            {(obj.type === 'boss' ||
+              obj.type === 'aoe_circle' ||
+              obj.type === 'aoe_safe' ||
+              obj.type === 'mechanic') && (
+              <div className="mb-3">
+                <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                  <span>半径</span>
+                  <span className="font-mono text-slate-300">{obj.radius}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={20}
+                  max={340}
+                  value={obj.radius}
+                  onChange={(e) => update({ radius: Number(e.target.value) } as Partial<BoardObject>)}
+                  className="w-full accent-indigo-500"
+                />
+              </div>
+            )}
 
-      {/* Position */}
-      <div className="mb-3 grid grid-cols-2 gap-2">
-        <div>
-          <label className="mb-1 block text-[11px] text-slate-400">X 座標</label>
-          <input
-            type="number"
-            value={Math.round(obj.x)}
-            onChange={(e) => update({ x: Number(e.target.value) })}
-            className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-slate-200"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-[11px] text-slate-400">Y 座標</label>
-          <input
-            type="number"
-            value={Math.round(obj.y)}
-            onChange={(e) => update({ y: Number(e.target.value) })}
-            className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-slate-200"
-          />
-        </div>
-      </div>
+            {obj.type === 'aoe_donut' && (
+              <>
+                <div className="mb-3">
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>外径</span>
+                    <span className="font-mono text-slate-300">{obj.outerRadius}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={40}
+                    max={360}
+                    value={obj.outerRadius}
+                    onChange={(e) =>
+                      update({
+                        outerRadius: Math.max(Number(e.target.value), obj.innerRadius + 10),
+                      } as Partial<BoardObject>)
+                    }
+                    className="w-full accent-indigo-500"
+                  />
+                </div>
+                <div className="mb-3">
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>内径（安置）</span>
+                    <span className="font-mono text-slate-300">{obj.innerRadius}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={15}
+                    max={300}
+                    value={obj.innerRadius}
+                    onChange={(e) =>
+                      update({
+                        innerRadius: Math.min(Number(e.target.value), obj.outerRadius - 10),
+                      } as Partial<BoardObject>)
+                    }
+                    className="w-full accent-indigo-500"
+                  />
+                </div>
+              </>
+            )}
 
-      {/* Rotation */}
-      {obj.type !== 'arrow' && (
-        <div className="mb-3">
-          <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-            <span>向き（角度）</span>
-            <span className="font-mono text-slate-300">{obj.rotation}°</span>
+            {obj.type === 'aoe_cone' && (
+              <>
+                <div className="mb-3">
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>半径</span>
+                    <span className="font-mono text-slate-300">{obj.radius}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={40}
+                    max={420}
+                    value={obj.radius}
+                    onChange={(e) => update({ radius: Number(e.target.value) } as Partial<BoardObject>)}
+                    className="w-full accent-indigo-500"
+                  />
+                </div>
+                <div className="mb-3">
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>扇の角度</span>
+                    <span className="font-mono text-slate-300">{obj.angle}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={15}
+                    max={330}
+                    step={5}
+                    value={obj.angle}
+                    onChange={(e) => update({ angle: Number(e.target.value) } as Partial<BoardObject>)}
+                    className="w-full accent-indigo-500"
+                  />
+                </div>
+              </>
+            )}
+
+            {(obj.type === 'aoe_line' || obj.type === 'aoe_cross') && (
+              <>
+                <div className="mb-3">
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>幅</span>
+                    <span className="font-mono text-slate-300">{obj.width}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={20}
+                    max={320}
+                    value={obj.width}
+                    onChange={(e) => update({ width: Number(e.target.value) } as Partial<BoardObject>)}
+                    className="w-full accent-indigo-500"
+                  />
+                </div>
+                <div className="mb-3">
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>長さ</span>
+                    <span className="font-mono text-slate-300">{obj.length}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={40}
+                    max={640}
+                    value={obj.length}
+                    onChange={(e) => update({ length: Number(e.target.value) } as Partial<BoardObject>)}
+                    className="w-full accent-indigo-500"
+                  />
+                </div>
+              </>
+            )}
+
+            {obj.type === 'arrow' && (
+              <>
+                <div className="mb-3">
+                  <label className="mb-1.5 block text-[11px] text-slate-400">ライン種別</label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'arrow', label: '矢印' },
+                        { id: 'tether', label: '発光線' },
+                        { id: 'line', label: '直線' },
+                      ] as const
+                    ).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => update({ style: st.id } as Partial<BoardObject>)}
+                        className={`rounded-md border py-1.5 text-[11px] font-medium transition ${
+                          (obj.style ?? 'arrow') === st.id
+                            ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+                            : 'border-slate-800 bg-[#0b0f17] text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="mb-3">
+                  <label className="mb-1.5 block text-[11px] text-slate-400">線スタイル</label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'solid', label: '実線' },
+                        { id: 'dashed', label: '破線' },
+                        { id: 'dotted', label: '点線' },
+                      ] as { id: LineStrokeStyle; label: string }[]
+                    ).map((st) => {
+                      const current: LineStrokeStyle =
+                        obj.strokeStyle ?? (obj.dashed ? 'dashed' : 'solid');
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() =>
+                            update({
+                              strokeStyle: st.id,
+                              dashed: st.id !== 'solid',
+                            } as Partial<BoardObject>)
+                          }
+                          className={`rounded-md border py-1 text-[11px] transition ${
+                            current === st.id
+                              ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+                              : 'border-slate-800 bg-[#0b0f17] text-slate-300 hover:bg-slate-800'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="mb-3">
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>太さ</span>
+                    <span className="font-mono text-slate-300">{obj.strokeWidth}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={2}
+                    max={12}
+                    value={obj.strokeWidth}
+                    onChange={(e) =>
+                      update({ strokeWidth: Number(e.target.value) } as Partial<BoardObject>)
+                    }
+                    className="w-full accent-indigo-500"
+                  />
+                </div>
+              </>
+            )}
+
+            {obj.type === 'pen' && (
+              <div className="mb-3">
+                <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                  <span>ペンの太さ</span>
+                  <span className="font-mono text-slate-300">{obj.strokeWidth}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={2}
+                  max={16}
+                  value={obj.strokeWidth}
+                  onChange={(e) =>
+                    update({ strokeWidth: Number(e.target.value) } as Partial<BoardObject>)
+                  }
+                  className="w-full accent-indigo-500"
+                />
+              </div>
+            )}
+
+            {obj.type === 'text' && (
+              <>
+                <div className="mb-3">
+                  <label className="mb-1 block text-[11px] text-slate-400">テキスト内容</label>
+                  <input
+                    type="text"
+                    value={obj.text}
+                    onChange={(e) => update({ text: e.target.value } as Partial<BoardObject>)}
+                    className="w-full rounded border border-slate-800 bg-[#0b0f17] px-2 py-1.5 text-slate-100"
+                  />
+                </div>
+                <div className="mb-3">
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>文字サイズ</span>
+                    <span className="font-mono text-slate-300">{obj.fontSize}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={12}
+                    max={36}
+                    value={obj.fontSize}
+                    onChange={(e) => update({ fontSize: Number(e.target.value) } as Partial<BoardObject>)}
+                    className="w-full accent-indigo-500"
+                  />
+                </div>
+              </>
+            )}
+
+            {'color' in obj && (
+              <div className="mb-3">
+                <label className="mb-1.5 block text-[11px] text-slate-400">カラー</label>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {PRESET_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => update({ color: c } as Partial<BoardObject>)}
+                      className={`h-5 w-5 rounded-full border-2 transition ${
+                        obj.color.toLowerCase() === c.toLowerCase()
+                          ? 'scale-110 border-white'
+                          : 'border-slate-700'
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
+                </div>
+                <input
+                  type="color"
+                  value={obj.color}
+                  onChange={(e) => update({ color: e.target.value } as Partial<BoardObject>)}
+                  className="h-7 w-full cursor-pointer rounded border border-slate-700 bg-transparent"
+                />
+              </div>
+            )}
           </div>
-          <input
-            type="range"
-            min={0}
-            max={359}
-            value={obj.rotation}
-            onChange={(e) => update({ rotation: Number(e.target.value) })}
-            className="w-full accent-amber-500"
-          />
-        </div>
-      )}
-
-      {/* Opacity */}
-      <div className="mb-3">
-        <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-          <span>不透明度</span>
-          <span className="font-mono text-slate-300">{Math.round(obj.opacity * 100)}%</span>
-        </div>
-        <input
-          type="range"
-          min={0.1}
-          max={1}
-          step={0.05}
-          value={obj.opacity}
-          onChange={(e) => update({ opacity: Number(e.target.value) })}
-          className="w-full accent-amber-500"
-        />
-      </div>
-
-      {/* Type-specific properties */}
-      {(obj.type === 'role' || obj.type === 'boss') && (
-        <div className="mb-3">
-          <label className="mb-1 block text-[11px] text-slate-400">表示ラベル</label>
-          <input
-            type="text"
-            value={obj.label ?? (obj.type === 'role' ? obj.roleType : obj.bossKind.toUpperCase())}
-            onChange={(e) => update({ label: e.target.value })}
-            className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-200"
-          />
-        </div>
-      )}
-
-      {(obj.type === 'role' || obj.type === 'waymark') && (
-        <div className="mb-3">
-          <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-            <span>サイズ</span>
-            <span className="font-mono text-slate-300">{obj.size}px</span>
-          </div>
-          <input
-            type="range"
-            min={16}
-            max={64}
-            value={obj.size}
-            onChange={(e) => update({ size: Number(e.target.value) } as Partial<BoardObject>)}
-            className="w-full accent-amber-500"
-          />
-        </div>
-      )}
-
-      {(obj.type === 'boss' || obj.type === 'aoe_circle' || obj.type === 'mechanic') && (
-        <div className="mb-3">
-          <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-            <span>半径</span>
-            <span className="font-mono text-slate-300">{obj.radius}px</span>
-          </div>
-          <input
-            type="range"
-            min={20}
-            max={340}
-            value={obj.radius}
-            onChange={(e) => update({ radius: Number(e.target.value) } as Partial<BoardObject>)}
-            className="w-full accent-amber-500"
-          />
-        </div>
-      )}
-
-      {obj.type === 'aoe_donut' && (
-        <>
-          <div className="mb-3">
-            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-              <span>外径</span>
-              <span className="font-mono text-slate-300">{obj.outerRadius}px</span>
-            </div>
-            <input
-              type="range"
-              min={40}
-              max={360}
-              value={obj.outerRadius}
-              onChange={(e) =>
-                update({
-                  outerRadius: Math.max(Number(e.target.value), obj.innerRadius + 10),
-                } as Partial<BoardObject>)
-              }
-              className="w-full accent-amber-500"
-            />
-          </div>
-          <div className="mb-3">
-            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-              <span>内径（安置）</span>
-              <span className="font-mono text-slate-300">{obj.innerRadius}px</span>
-            </div>
-            <input
-              type="range"
-              min={15}
-              max={300}
-              value={obj.innerRadius}
-              onChange={(e) =>
-                update({
-                  innerRadius: Math.min(Number(e.target.value), obj.outerRadius - 10),
-                } as Partial<BoardObject>)
-              }
-              className="w-full accent-amber-500"
-            />
-          </div>
-        </>
-      )}
-
-      {obj.type === 'aoe_cone' && (
-        <>
-          <div className="mb-3">
-            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-              <span>半径</span>
-              <span className="font-mono text-slate-300">{obj.radius}px</span>
-            </div>
-            <input
-              type="range"
-              min={40}
-              max={420}
-              value={obj.radius}
-              onChange={(e) => update({ radius: Number(e.target.value) } as Partial<BoardObject>)}
-              className="w-full accent-amber-500"
-            />
-          </div>
-          <div className="mb-3">
-            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-              <span>扇の角度</span>
-              <span className="font-mono text-slate-300">{obj.angle}°</span>
-            </div>
-            <input
-              type="range"
-              min={15}
-              max={330}
-              step={5}
-              value={obj.angle}
-              onChange={(e) => update({ angle: Number(e.target.value) } as Partial<BoardObject>)}
-              className="w-full accent-amber-500"
-            />
-          </div>
-        </>
-      )}
-
-      {obj.type === 'aoe_line' && (
-        <>
-          <div className="mb-3">
-            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-              <span>幅</span>
-              <span className="font-mono text-slate-300">{obj.width}px</span>
-            </div>
-            <input
-              type="range"
-              min={20}
-              max={320}
-              value={obj.width}
-              onChange={(e) => update({ width: Number(e.target.value) } as Partial<BoardObject>)}
-              className="w-full accent-amber-500"
-            />
-          </div>
-          <div className="mb-3">
-            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-              <span>長さ</span>
-              <span className="font-mono text-slate-300">{obj.length}px</span>
-            </div>
-            <input
-              type="range"
-              min={40}
-              max={640}
-              value={obj.length}
-              onChange={(e) => update({ length: Number(e.target.value) } as Partial<BoardObject>)}
-              className="w-full accent-amber-500"
-            />
-          </div>
-        </>
-      )}
-
-      {obj.type === 'arrow' && (
-        <>
-          <div className="mb-3">
-            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-              <span>太さ</span>
-              <span className="font-mono text-slate-300">{obj.strokeWidth}px</span>
-            </div>
-            <input
-              type="range"
-              min={2}
-              max={12}
-              value={obj.strokeWidth}
-              onChange={(e) => update({ strokeWidth: Number(e.target.value) } as Partial<BoardObject>)}
-              className="w-full accent-amber-500"
-            />
-          </div>
-          <label className="mb-3 flex cursor-pointer items-center justify-between rounded border border-slate-800 bg-slate-950/60 px-2.5 py-2">
-            <span className="text-slate-300">破線スタイル</span>
-            <input
-              type="checkbox"
-              checked={obj.dashed}
-              onChange={(e) => update({ dashed: e.target.checked } as Partial<BoardObject>)}
-              className="h-4 w-4 accent-amber-500"
-            />
-          </label>
-        </>
-      )}
-
-      {obj.type === 'text' && (
-        <>
-          <div className="mb-3">
-            <label className="mb-1 block text-[11px] text-slate-400">テキスト内容</label>
-            <input
-              type="text"
-              value={obj.text}
-              onChange={(e) => update({ text: e.target.value } as Partial<BoardObject>)}
-              className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100"
-            />
-          </div>
-          <div className="mb-3">
-            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-              <span>文字サイズ</span>
-              <span className="font-mono text-slate-300">{obj.fontSize}px</span>
-            </div>
-            <input
-              type="range"
-              min={12}
-              max={36}
-              value={obj.fontSize}
-              onChange={(e) => update({ fontSize: Number(e.target.value) } as Partial<BoardObject>)}
-              className="w-full accent-amber-500"
-            />
-          </div>
-        </>
-      )}
-
-      {/* Color Picker for objects that have color */}
-      {'color' in obj && (
-        <div className="mb-3">
-          <label className="mb-1.5 block text-[11px] text-slate-400">カラー</label>
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {PRESET_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => update({ color: c } as Partial<BoardObject>)}
-                className={`h-5 w-5 rounded-full border-2 transition ${
-                  obj.color.toLowerCase() === c.toLowerCase()
-                    ? 'scale-110 border-white'
-                    : 'border-slate-700'
-                }`}
-                style={{ backgroundColor: c }}
-              />
-            ))}
-          </div>
-          <input
-            type="color"
-            value={obj.color}
-            onChange={(e) => update({ color: e.target.value } as Partial<BoardObject>)}
-            className="h-7 w-full cursor-pointer rounded border border-slate-700 bg-transparent"
-          />
-        </div>
-      )}
+        );
+      })()}
     </aside>
   );
 };

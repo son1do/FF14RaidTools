@@ -1,0 +1,196 @@
+import { BoardObject, CANVAS_CENTER, ROLE_COLORS, RoleObject, RoleType } from '../types/raid';
+import { uid } from './defaults';
+
+export type FormationPresetId = 'basic8' | 'pairs4' | 'split44' | 'waymarks_cardinal' | 'waymarks_intercardinal';
+
+export interface FormationPreset {
+  id: FormationPresetId;
+  name: string;
+  description: string;
+}
+
+export const FORMATION_PRESETS: FormationPreset[] = [
+  { id: 'basic8', name: '基本8方向散開', description: 'MT北・ST南・H1西・H2東・DPS四隅' },
+  { id: 'pairs4', name: 'ペア散開（4組）', description: 'MT/D3, ST/D4, H1/D1, H2/D2 ペア' },
+  { id: 'split44', name: '4:4 頭割り（西/東）', description: '西: MT/H1/D1/D3・東: ST/H2/D2/D4' },
+  { id: 'waymarks_cardinal', name: 'マーカー十字 (ABCD)', description: 'A北・B東・C南・D西' },
+  { id: 'waymarks_intercardinal', name: 'マーカー四隅 (1234)', description: '1北西・2北東・3南東・4南西' },
+];
+
+function polar(angleDeg: number, radius: number): { x: number; y: number } {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return {
+    x: Math.round(CANVAS_CENTER + radius * Math.cos(rad)),
+    y: Math.round(CANVAS_CENTER + radius * Math.sin(rad)),
+  };
+}
+
+function makeRole(roleType: RoleType, x: number, y: number): RoleObject {
+  return {
+    id: uid('obj'),
+    type: 'role',
+    roleType,
+    x,
+    y,
+    rotation: 0,
+    opacity: 1,
+    size: 24,
+    color: ROLE_COLORS[roleType],
+  };
+}
+
+export function buildPresetObjects(presetId: FormationPresetId, radius = 160): BoardObject[] {
+  switch (presetId) {
+    case 'basic8': {
+      const specs: { role: RoleType; deg: number }[] = [
+        { role: 'MT', deg: 0 },
+        { role: 'D4', deg: 45 },
+        { role: 'H2', deg: 90 },
+        { role: 'D2', deg: 135 },
+        { role: 'ST', deg: 180 },
+        { role: 'D1', deg: 225 },
+        { role: 'H1', deg: 270 },
+        { role: 'D3', deg: 315 },
+      ];
+      return specs.map(({ role, deg }) => {
+        const p = polar(deg, radius);
+        return makeRole(role, p.x, p.y);
+      });
+    }
+    case 'pairs4': {
+      const offset = 28;
+      const n = polar(0, radius);
+      const s = polar(180, radius);
+      const w = polar(270, radius);
+      const e = polar(90, radius);
+      return [
+        makeRole('MT', n.x - offset, n.y),
+        makeRole('D3', n.x + offset, n.y),
+        makeRole('ST', s.x - offset, s.y),
+        makeRole('D4', s.x + offset, s.y),
+        makeRole('H1', w.x, w.y - offset),
+        makeRole('D1', w.x, w.y + offset),
+        makeRole('H2', e.x, e.y - offset),
+        makeRole('D2', e.x, e.y + offset),
+      ];
+    }
+    case 'split44': {
+      const wx = CANVAS_CENTER - radius;
+      const ex = CANVAS_CENTER + radius;
+      return [
+        makeRole('MT', wx - 22, CANVAS_CENTER - 28),
+        makeRole('H1', wx + 22, CANVAS_CENTER - 28),
+        makeRole('D1', wx - 22, CANVAS_CENTER + 28),
+        makeRole('D3', wx + 22, CANVAS_CENTER + 28),
+        makeRole('ST', ex - 22, CANVAS_CENTER - 28),
+        makeRole('H2', ex + 22, CANVAS_CENTER - 28),
+        makeRole('D2', ex - 22, CANVAS_CENTER + 28),
+        makeRole('D4', ex + 22, CANVAS_CENTER + 28),
+      ];
+    }
+    case 'waymarks_cardinal': {
+      const wms: { w: 'A' | 'B' | 'C' | 'D'; deg: number }[] = [
+        { w: 'A', deg: 0 },
+        { w: 'B', deg: 90 },
+        { w: 'C', deg: 180 },
+        { w: 'D', deg: 270 },
+      ];
+      return wms.map(({ w, deg }) => {
+        const p = polar(deg, radius);
+        return {
+          id: uid('obj'),
+          type: 'waymark',
+          waymarkType: w,
+          x: p.x,
+          y: p.y,
+          rotation: 0,
+          opacity: 0.92,
+          size: 36,
+        };
+      });
+    }
+    case 'waymarks_intercardinal': {
+      const wms: { w: '1' | '2' | '3' | '4'; deg: number }[] = [
+        { w: '1', deg: 315 },
+        { w: '2', deg: 45 },
+        { w: '3', deg: 135 },
+        { w: '4', deg: 225 },
+      ];
+      return wms.map(({ w, deg }) => {
+        const p = polar(deg, radius);
+        return {
+          id: uid('obj'),
+          type: 'waymark',
+          waymarkType: w,
+          x: p.x,
+          y: p.y,
+          rotation: 0,
+          opacity: 0.92,
+          size: 36,
+        };
+      });
+    }
+  }
+}
+
+/**
+ * Scale all role objects radially from the arena center by a multiplier.
+ */
+export function scaleRolesFromCenter(objects: BoardObject[], targetScale: number): BoardObject[] {
+  return objects.map((obj) => {
+    if (obj.type !== 'role') return obj;
+    const dx = obj.x - CANVAS_CENTER;
+    const dy = obj.y - CANVAS_CENTER;
+    return {
+      ...obj,
+      x: Math.round(CANVAS_CENTER + dx * targetScale),
+      y: Math.round(CANVAS_CENTER + dy * targetScale),
+    };
+  });
+}
+
+/**
+ * Automatically generates a clean FF14 /p chat macro from the current slide's role positions.
+ */
+export function generateRaidMacro(slideTitle: string, objects: BoardObject[]): string {
+  const roles = objects.filter((o): o is RoleObject => o.type === 'role' && !o.hidden);
+  const title = slideTitle || '基本散開';
+
+  if (roles.length === 0) {
+    return `/p ■ ${title}\n/p （ロールまたはジョブを配置すると自動で散開マクロを生成します）`;
+  }
+
+  // Classify each role into a 3x3 grid relative to arena center
+  // Row: 0 = North, 1 = Mid, 2 = South
+  // Col: 0 = West, 1 = Center, 2 = East
+  const grid: string[][][] = [
+    [[], [], []],
+    [[], [], []],
+    [[], [], []],
+  ];
+
+  const threshold = 55;
+  for (const r of roles) {
+    const dx = r.x - CANVAS_CENTER;
+    const dy = r.y - CANVAS_CENTER;
+    const col = dx < -threshold ? 0 : dx > threshold ? 2 : 1;
+    const row = dy < -threshold ? 0 : dy > threshold ? 2 : 1;
+    const tag = r.label?.trim() || r.roleType;
+    grid[row][col].push(tag);
+  }
+
+  const fmt = (cell: string[]) => (cell.length > 0 ? cell.join('/') : '　');
+
+  const topLine = `/p 　${fmt(grid[0][0])}　　${fmt(grid[0][1])}　　${fmt(grid[0][2])}`;
+  const midCenter = grid[1][1].length > 0 ? fmt(grid[1][1]) : '★';
+  const midLine = `/p 　${fmt(grid[1][0])}　　${midCenter}　　${fmt(grid[1][2])}`;
+  const botLine = `/p 　${fmt(grid[2][0])}　　${fmt(grid[2][1])}　　${fmt(grid[2][2])}`;
+
+  return [
+    `/p ━━━━━━ ${title} ━━━━━━`,
+    topLine,
+    midLine,
+    botLine,
+    `/p ━━━━━━━━━━━━━━━━━━`,
+  ].join('\n');
+}

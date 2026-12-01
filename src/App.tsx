@@ -1,14 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Cloud,
   Download,
   FileJson,
   FolderOpen,
-  Magnet,
-  Redo2,
+  Image as ImageIcon,
   Share2,
   Swords,
-  Undo2,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -16,11 +15,27 @@ import {
   ArenaConfig,
   BoardObject,
   ConnectionStatus,
+  ContentCategory,
+  CustomAsset,
+  EditorTool,
   PeerPresence,
+  RaidContentFolder,
   RaidProject,
   SyncMode,
 } from './types/raid';
-import { createDefaultSlide, createInitialProject, uid } from './lib/defaults';
+import {
+  createContentFolder,
+  createCustomImageObject,
+  createDefaultSlide,
+  createInitialProject,
+  uid,
+} from './lib/defaults';
+import { fileToCompactDataUrl } from './lib/markers';
+import {
+  buildPresetObjects,
+  FormationPresetId,
+  scaleRolesFromCenter,
+} from './lib/presetsAndMacro';
 import {
   getOrCreateUserProfile,
   getRoomIdFromUrl,
@@ -29,8 +44,10 @@ import {
   UserProfile,
 } from './lib/sync';
 import {
+  exportFolderToJson,
   exportProjectToJson,
   exportSvgToPng,
+  parseImportedFolder,
   parseImportedProject,
 } from './lib/exportUtils';
 import { RaidCanvas } from './components/RaidCanvas';
@@ -38,6 +55,11 @@ import { PalettePanel } from './components/PalettePanel';
 import { InspectorPanel } from './components/InspectorPanel';
 import { SlideDeck } from './components/SlideDeck';
 import { CloudSettingsModal } from './components/CloudSettingsModal';
+import { TopToolbar } from './components/TopToolbar';
+import {
+  CATEGORY_BADGE_STYLES,
+  ContentFolderModal,
+} from './components/ContentFolderModal';
 
 const MAX_HISTORY = 40;
 
@@ -45,11 +67,19 @@ export const App: React.FC = () => {
   const [roomId] = useState<string>(() => getRoomIdFromUrl());
   const [user, setUser] = useState<UserProfile>(() => getOrCreateUserProfile());
   const [project, setProject] = useState<RaidProject>(() => createInitialProject(roomId));
-  const [activeSlideId, setActiveSlideId] = useState<string>(() => project.slides[0].id);
+  const [activeFolderId, setActiveFolderId] = useState<string>(() => project.folders[0].id);
+  const [activeSlideId, setActiveSlideId] = useState<string>(
+    () => project.folders[0].slides[0].id
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activeTool, setActiveTool] = useState<EditorTool>('select');
+  const [lineToolStyle, setLineToolStyle] = useState<'arrow' | 'line' | 'tether'>('arrow');
+  const [penColor, setPenColor] = useState<string>('#facc15');
+  const [penWidth, setPenWidth] = useState<number>(4);
   const [snapToGrid, setSnapToGrid] = useState<boolean>(false);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [zoom, setZoom] = useState<number>(1);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isFolderModalOpen, setIsFolderModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
 
   // Sync states
@@ -68,6 +98,8 @@ export const App: React.FC = () => {
   const syncClientRef = useRef<RoomSyncClient | null>(null);
   const projectRef = useRef<RaidProject>(project);
   projectRef.current = project;
+  const activeFolderIdRef = useRef<string>(activeFolderId);
+  activeFolderIdRef.current = activeFolderId;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -76,16 +108,28 @@ export const App: React.FC = () => {
     }, 2400);
   }, []);
 
+  const activeFolder =
+    project.folders.find((f) => f.id === activeFolderId) ?? project.folders[0];
+  const activeSlide =
+    activeFolder.slides.find((s) => s.id === activeSlideId) ?? activeFolder.slides[0];
+  const selectedObject =
+    activeSlide?.objects.find((o) => o.id === selectedId) ?? null;
+
   // Connect to sync layer (Supabase or local BroadcastChannel)
   useEffect(() => {
     const client = new RoomSyncClient(roomId, user, {
       onProjectUpdate: (remoteProject) => {
         setProject(remoteProject);
-        setActiveSlideId((curr) =>
-          remoteProject.slides.some((s) => s.id === curr)
-            ? curr
-            : remoteProject.slides[0]?.id ?? curr
-        );
+        setActiveFolderId((currFolderId) => {
+          const folder =
+            remoteProject.folders.find((f) => f.id === currFolderId) ?? remoteProject.folders[0];
+          setActiveSlideId((currSlideId) =>
+            folder.slides.some((s) => s.id === currSlideId)
+              ? currSlideId
+              : folder.slides[0]?.id ?? currSlideId
+          );
+          return folder.id;
+        });
       },
       onPeersUpdate: (updatedPeers) => {
         setPeers(updatedPeers);
@@ -100,7 +144,9 @@ export const App: React.FC = () => {
 
     client.connect().then((loaded) => {
       setProject(loaded);
-      setActiveSlideId(loaded.slides[0]?.id ?? '');
+      const firstFolder = loaded.folders[0];
+      setActiveFolderId(firstFolder.id);
+      setActiveSlideId(firstFolder.slides[0]?.id ?? '');
       setHistoryPast([]);
       setHistoryFuture([]);
     });
@@ -116,24 +162,6 @@ export const App: React.FC = () => {
   useEffect(() => {
     syncClientRef.current?.setActiveSlide(activeSlideId);
   }, [activeSlideId]);
-
-  // Slide playback interval
-  useEffect(() => {
-    if (!isPlaying) return;
-    if (project.slides.length <= 1) {
-      setIsPlaying(false);
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setActiveSlideId((curr) => {
-        const slides = projectRef.current.slides;
-        const idx = slides.findIndex((s) => s.id === curr);
-        const nextIdx = (idx + 1) % slides.length;
-        return slides[nextIdx]?.id ?? curr;
-      });
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, project.slides.length]);
 
   const commitProject = useCallback(
     (updater: (prev: RaidProject) => RaidProject, recordHistory = true) => {
@@ -154,31 +182,145 @@ export const App: React.FC = () => {
     []
   );
 
-  const activeSlide =
-    project.slides.find((s) => s.id === activeSlideId) ?? project.slides[0];
-  const selectedObject =
-    activeSlide?.objects.find((o) => o.id === selectedId) ?? null;
+  // Helper to update only the active content folder
+  const updateActiveFolder = useCallback(
+    (updater: (folder: RaidContentFolder) => RaidContentFolder, recordHistory = true) => {
+      commitProject(
+        (prev) => ({
+          ...prev,
+          folders: prev.folders.map((f) => (f.id === activeFolder.id ? updater(f) : f)),
+        }),
+        recordHistory
+      );
+    },
+    [activeFolder.id, commitProject]
+  );
+
+  // Folder operations
+  const handleSelectFolder = useCallback(
+    (folderId: string) => {
+      const target = project.folders.find((f) => f.id === folderId);
+      if (!target) return;
+      setActiveFolderId(target.id);
+      setActiveSlideId(target.slides[0]?.id ?? '');
+      setSelectedId(null);
+    },
+    [project.folders]
+  );
+
+  const handleAddFolder = useCallback(
+    (name: string, category: ContentCategory) => {
+      const folder = createContentFolder(name, category);
+      commitProject((prev) => ({
+        ...prev,
+        folders: [...prev.folders, folder],
+      }));
+      setActiveFolderId(folder.id);
+      setActiveSlideId(folder.slides[0].id);
+      setSelectedId(null);
+      showToast(`フォルダ「${folder.name}」を作成しました`);
+    },
+    [commitProject, showToast]
+  );
+
+  const handleUpdateFolderMeta = useCallback(
+    (folderId: string, patch: { name?: string; category?: ContentCategory }) => {
+      commitProject((prev) => ({
+        ...prev,
+        folders: prev.folders.map((f) => (f.id === folderId ? { ...f, ...patch } : f)),
+      }));
+    },
+    [commitProject]
+  );
+
+  const handleDuplicateFolder = useCallback(
+    (folderId: string) => {
+      const src = project.folders.find((f) => f.id === folderId);
+      if (!src) return;
+      const copy: RaidContentFolder = {
+        ...src,
+        id: uid('folder'),
+        name: `${src.name} (コピー)`,
+        arena: { ...src.arena },
+        slides: src.slides.map((s) => ({
+          ...s,
+          id: uid('slide'),
+          objects: s.objects.map((o) => ({ ...o, id: uid('obj') })),
+        })),
+      };
+      commitProject((prev) => ({
+        ...prev,
+        folders: [...prev.folders, copy],
+      }));
+      setActiveFolderId(copy.id);
+      setActiveSlideId(copy.slides[0].id);
+      setSelectedId(null);
+      showToast(`フォルダを複製しました`);
+    },
+    [project.folders, commitProject, showToast]
+  );
+
+  const handleDeleteFolder = useCallback(
+    (folderId: string) => {
+      if (project.folders.length <= 1) return;
+      const remaining = project.folders.filter((f) => f.id !== folderId);
+      commitProject((prev) => ({
+        ...prev,
+        folders: prev.folders.filter((f) => f.id !== folderId),
+      }));
+      if (activeFolderId === folderId && remaining[0]) {
+        setActiveFolderId(remaining[0].id);
+        setActiveSlideId(remaining[0].slides[0]?.id ?? '');
+        setSelectedId(null);
+      }
+      showToast('フォルダを削除しました');
+    },
+    [project.folders, activeFolderId, commitProject, showToast]
+  );
+
+  const handleImportFolderFile = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const importedFolder = parseImportedFolder(String(reader.result ?? ''));
+          commitProject((prev) => ({
+            ...prev,
+            folders: [...prev.folders, importedFolder],
+          }));
+          setActiveFolderId(importedFolder.id);
+          setActiveSlideId(importedFolder.slides[0].id);
+          setSelectedId(null);
+          showToast(`フォルダ「${importedFolder.name}」を追加しました`);
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'フォルダの読み込みに失敗しました');
+        }
+      };
+      reader.readAsText(file);
+    },
+    [commitProject, showToast]
+  );
 
   // Object operations
   const handleAddObject = useCallback(
     (obj: BoardObject) => {
-      commitProject((prev) => ({
-        ...prev,
-        slides: prev.slides.map((s) =>
+      updateActiveFolder((folder) => ({
+        ...folder,
+        slides: folder.slides.map((s) =>
           s.id === activeSlide.id ? { ...s, objects: [...s.objects, obj] } : s
         ),
       }));
       setSelectedId(obj.id);
     },
-    [activeSlide?.id, commitProject]
+    [activeSlide?.id, updateActiveFolder]
   );
 
   const handleUpdateObject = useCallback(
     (id: string, patch: Partial<BoardObject>, commit = true) => {
-      commitProject(
-        (prev) => ({
-          ...prev,
-          slides: prev.slides.map((s) =>
+      updateActiveFolder(
+        (folder) => ({
+          ...folder,
+          slides: folder.slides.map((s) =>
             s.id === activeSlide.id
               ? {
                   ...s,
@@ -192,7 +334,7 @@ export const App: React.FC = () => {
         commit
       );
     },
-    [activeSlide?.id, commitProject]
+    [activeSlide?.id, updateActiveFolder]
   );
 
   const handleDuplicateObject = useCallback(
@@ -222,9 +364,9 @@ export const App: React.FC = () => {
 
   const handleDeleteObject = useCallback(
     (id: string) => {
-      commitProject((prev) => ({
-        ...prev,
-        slides: prev.slides.map((s) =>
+      updateActiveFolder((folder) => ({
+        ...folder,
+        slides: folder.slides.map((s) =>
           s.id === activeSlide.id
             ? { ...s, objects: s.objects.filter((o) => o.id !== id) }
             : s
@@ -232,65 +374,147 @@ export const App: React.FC = () => {
       }));
       setSelectedId((curr) => (curr === id ? null : curr));
     },
-    [activeSlide?.id, commitProject]
+    [activeSlide?.id, updateActiveFolder]
   );
 
   const handleUpdateArena = useCallback(
     (patch: Partial<ArenaConfig>) => {
+      updateActiveFolder((folder) => ({
+        ...folder,
+        arena: { ...folder.arena, ...patch },
+      }));
+    },
+    [updateActiveFolder]
+  );
+
+  const handleAddCustomAssets = useCallback(
+    (assets: CustomAsset[]) => {
       commitProject((prev) => ({
         ...prev,
-        arena: { ...prev.arena, ...patch },
+        customAssets: [...(prev.customAssets ?? []), ...assets],
+      }));
+      showToast(`${assets.length}件の画像アセットを追加しました`);
+    },
+    [commitProject, showToast]
+  );
+
+  const handleQuickUploadImage = useCallback(
+    async (file: File) => {
+      try {
+        const src = await fileToCompactDataUrl(file, 200);
+        const name = file.name.replace(/\.[^.]+$/, '').slice(0, 16);
+        const asset: CustomAsset = { id: uid('asset'), name, src };
+        const imgObj = createCustomImageObject(src, '', 400, 400);
+        commitProject((prev) => ({
+          ...prev,
+          customAssets: [...(prev.customAssets ?? []), asset],
+          folders: prev.folders.map((f) =>
+            f.id === activeFolder.id
+              ? {
+                  ...f,
+                  slides: f.slides.map((s) =>
+                    s.id === activeSlide.id ? { ...s, objects: [...s.objects, imgObj] } : s
+                  ),
+                }
+              : f
+          ),
+        }));
+        setSelectedId(imgObj.id);
+        setActiveTool('select');
+        showToast(`画像「${name}」を配置しました`);
+      } catch {
+        showToast('画像の読み込みに失敗しました');
+      }
+    },
+    [activeFolder.id, activeSlide?.id, commitProject, showToast]
+  );
+
+  const handleDeleteCustomAsset = useCallback(
+    (assetId: string) => {
+      commitProject((prev) => ({
+        ...prev,
+        customAssets: (prev.customAssets ?? []).filter((a) => a.id !== assetId),
       }));
     },
     [commitProject]
   );
 
-  // Slide operations
+  const handleApplyPreset = useCallback(
+    (presetId: FormationPresetId, radius: number, replaceRoles: boolean) => {
+      const presetObjs = buildPresetObjects(presetId, radius);
+      const isWaymarkPreset = presetId.startsWith('waymarks_');
+      updateActiveFolder((folder) => ({
+        ...folder,
+        slides: folder.slides.map((s) => {
+          if (s.id !== activeSlide.id) return s;
+          const kept = replaceRoles
+            ? s.objects.filter((o) => (isWaymarkPreset ? o.type !== 'waymark' : o.type !== 'role'))
+            : s.objects;
+          return { ...s, objects: [...kept, ...presetObjs] };
+        }),
+      }));
+      showToast('プリセットを適用しました');
+    },
+    [activeSlide?.id, updateActiveFolder, showToast]
+  );
+
+  const handleScaleRoles = useCallback(
+    (factor: number) => {
+      updateActiveFolder((folder) => ({
+        ...folder,
+        slides: folder.slides.map((s) =>
+          s.id === activeSlide.id ? { ...s, objects: scaleRolesFromCenter(s.objects, factor) } : s
+        ),
+      }));
+    },
+    [activeSlide?.id, updateActiveFolder]
+  );
+
+  // Slide operations (within active folder)
   const handleAddSlide = () => {
-    const newSlide = createDefaultSlide(`Phase ${project.slides.length + 1}`);
-    // Keep only waymarks and roles from current slide for convenience
+    const newSlide = createDefaultSlide(`Phase ${activeFolder.slides.length + 1}`);
     newSlide.objects = activeSlide
       ? activeSlide.objects
           .filter((o) => o.type === 'waymark' || o.type === 'role' || o.type === 'boss')
           .map((o) => ({ ...o, id: uid('obj') }))
       : [];
     newSlide.notes = '';
-    commitProject((prev) => ({
-      ...prev,
-      slides: [...prev.slides, newSlide],
+    updateActiveFolder((folder) => ({
+      ...folder,
+      slides: [...folder.slides, newSlide],
     }));
     setActiveSlideId(newSlide.id);
     setSelectedId(null);
   };
 
   const handleDuplicateSlide = (slideId: string) => {
-    const idx = project.slides.findIndex((s) => s.id === slideId);
+    const idx = activeFolder.slides.findIndex((s) => s.id === slideId);
     if (idx === -1) return;
-    const src = project.slides[idx];
+    const src = activeFolder.slides[idx];
     const copy = {
       ...src,
       id: uid('slide'),
       title: `${src.title} (コピー)`,
       objects: src.objects.map((o) => ({ ...o, id: uid('obj') })),
     };
-    commitProject((prev) => {
-      const nextSlides = [...prev.slides];
+    updateActiveFolder((folder) => {
+      const nextSlides = [...folder.slides];
       nextSlides.splice(idx + 1, 0, copy);
-      return { ...prev, slides: nextSlides };
+      return { ...folder, slides: nextSlides };
     });
     setActiveSlideId(copy.id);
     setSelectedId(null);
   };
 
   const handleDeleteSlide = (slideId: string) => {
-    if (project.slides.length <= 1) return;
-    const idx = project.slides.findIndex((s) => s.id === slideId);
-    commitProject((prev) => ({
-      ...prev,
-      slides: prev.slides.filter((s) => s.id !== slideId),
+    if (activeFolder.slides.length <= 1) return;
+    const idx = activeFolder.slides.findIndex((s) => s.id === slideId);
+    updateActiveFolder((folder) => ({
+      ...folder,
+      slides: folder.slides.filter((s) => s.id !== slideId),
     }));
     if (activeSlideId === slideId) {
-      const remaining = project.slides.filter((s) => s.id !== slideId);
+      const remaining = activeFolder.slides.filter((s) => s.id !== slideId);
       const nextSlide = remaining[Math.max(0, idx - 1)] ?? remaining[0];
       if (nextSlide) setActiveSlideId(nextSlide.id);
     }
@@ -298,22 +522,22 @@ export const App: React.FC = () => {
   };
 
   const handleMoveSlide = (slideId: string, dir: -1 | 1) => {
-    const idx = project.slides.findIndex((s) => s.id === slideId);
+    const idx = activeFolder.slides.findIndex((s) => s.id === slideId);
     const targetIdx = idx + dir;
-    if (idx === -1 || targetIdx < 0 || targetIdx >= project.slides.length) return;
-    commitProject((prev) => {
-      const nextSlides = [...prev.slides];
+    if (idx === -1 || targetIdx < 0 || targetIdx >= activeFolder.slides.length) return;
+    updateActiveFolder((folder) => {
+      const nextSlides = [...folder.slides];
       const [moved] = nextSlides.splice(idx, 1);
       nextSlides.splice(targetIdx, 0, moved);
-      return { ...prev, slides: nextSlides };
+      return { ...folder, slides: nextSlides };
     });
   };
 
   const handleUpdateSlideMeta = (slideId: string, patch: { title?: string; notes?: string }) => {
-    commitProject(
-      (prev) => ({
-        ...prev,
-        slides: prev.slides.map((s) => (s.id === slideId ? { ...s, ...patch } : s)),
+    updateActiveFolder(
+      (folder) => ({
+        ...folder,
+        slides: folder.slides.map((s) => (s.id === slideId ? { ...s, ...patch } : s)),
       }),
       false
     );
@@ -361,6 +585,12 @@ export const App: React.FC = () => {
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         e.preventDefault();
         handleDeleteObject(selectedId);
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'v' || e.key === 'Escape') setActiveTool('select');
+        else if (lower === 'l') setActiveTool('line');
+        else if (lower === 'p') setActiveTool('pen');
+        else if (lower === 't') setActiveTool('text');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -368,12 +598,13 @@ export const App: React.FC = () => {
   }, [handleDeleteObject, handleDuplicateObject, handleRedo, handleUndo, selectedId]);
 
   // Export & Import
-  const handleExportPng = async () => {
+  const handleExportPng = async (transparent = false) => {
     if (!svgRef.current) return;
     try {
-      const filename = `${project.name || 'ff14-raid'}_${activeSlide?.title || 'slide'}.png`;
-      await exportSvgToPng(svgRef.current, filename);
-      showToast('PNG画像をダウンロードしました');
+      const suffix = transparent ? '_transparent' : '';
+      const filename = `${activeFolder.name}_${activeSlide?.title || 'slide'}${suffix}.png`;
+      await exportSvgToPng(svgRef.current, filename, { scale: 2, transparent });
+      showToast(transparent ? '透過PNG画像を保存しました' : 'PNG画像を保存しました');
     } catch {
       showToast('PNGエクスポートに失敗しました');
     }
@@ -381,7 +612,7 @@ export const App: React.FC = () => {
 
   const handleExportJson = () => {
     exportProjectToJson(project);
-    showToast('JSONファイルを保存しました');
+    showToast('全フォルダをJSONで保存しました');
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -392,7 +623,8 @@ export const App: React.FC = () => {
       try {
         const imported = parseImportedProject(String(reader.result ?? ''), roomId);
         commitProject(() => imported);
-        setActiveSlideId(imported.slides[0].id);
+        setActiveFolderId(imported.folders[0].id);
+        setActiveSlideId(imported.folders[0].slides[0].id);
         setSelectedId(null);
         showToast('プロジェクトをインポートしました');
       } catch (err) {
@@ -410,90 +642,92 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
-      {/* Top Header */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex items-center gap-1.5 rounded-lg bg-amber-500/15 px-2 py-1 text-amber-400 ring-1 ring-amber-500/30">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b0f17] text-slate-100">
+      {/* Top Header (RaidCanvas sleek dark studio bar) */}
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-slate-800/90 bg-[#0d111a] px-3">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-lg bg-indigo-500/15 px-2.5 py-1 text-indigo-300 ring-1 ring-indigo-500/35">
             <Swords className="h-4 w-4" />
-            <span className="text-xs font-extrabold tracking-wide">FF14 RAID BOARD</span>
+            <span className="hidden text-xs font-extrabold tracking-wide md:inline">
+              FF14 RAID CANVAS
+            </span>
           </div>
+
+          {/* Content Folder Switcher Button */}
+          <button
+            type="button"
+            onClick={() => setIsFolderModalOpen(true)}
+            title="コンテンツフォルダの作成・切替・管理"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#111622] px-2.5 py-1 text-xs text-slate-100 transition hover:border-indigo-500/70 hover:bg-slate-800"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-indigo-400" />
+            <span
+              className={`rounded px-1.5 py-0.2 text-[10px] font-bold ${
+                CATEGORY_BADGE_STYLES[activeFolder.category]
+              }`}
+            >
+              {activeFolder.category}
+            </span>
+            <span className="max-w-[140px] truncate font-semibold sm:max-w-[190px]">
+              {activeFolder.name}
+            </span>
+            <span className="hidden text-[10px] text-slate-400 sm:inline">
+              ({activeFolder.slides.length}P)
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+          </button>
+
           <input
             type="text"
             value={project.name}
             onChange={(e) =>
               commitProject((prev) => ({ ...prev, name: e.target.value }), false)
             }
-            className="w-48 rounded border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-slate-100 hover:border-slate-700 focus:border-amber-500 focus:bg-slate-950 focus:outline-none sm:w-60"
-            placeholder="ボードタイトル"
+            className="hidden w-40 rounded border border-transparent bg-transparent px-2 py-1 text-xs font-medium text-slate-400 hover:border-slate-800 focus:border-indigo-500 focus:bg-[#0b0f17] focus:text-slate-100 focus:outline-none xl:block"
+            placeholder="ワークスペース名"
           />
         </div>
 
-        {/* Center Tools */}
+        {/* Center Export & File Tools */}
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={handleUndo}
-            disabled={historyPast.length === 0}
-            title="元に戻す (Ctrl+Z)"
-            className="rounded-md p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-          >
-            <Undo2 className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleRedo}
-            disabled={historyFuture.length === 0}
-            title="やり直す (Ctrl+Y)"
-            className="rounded-md p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-          >
-            <Redo2 className="h-4 w-4" />
-          </button>
-
-          <div className="mx-1.5 h-5 w-px bg-slate-800" />
-
-          <button
-            type="button"
-            onClick={() => setSnapToGrid((v) => !v)}
-            title="グリッドスナップ切替"
-            className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
-              snapToGrid
-                ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
-                : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-            }`}
-          >
-            <Magnet className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">スナップ</span>
-          </button>
-
-          <div className="mx-1.5 h-5 w-px bg-slate-800" />
-
-          <button
-            type="button"
-            onClick={handleExportPng}
-            title="現在のスライドをPNG画像で保存"
-            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
+            onClick={() => handleExportPng(false)}
+            title="現在のページをPNG画像で保存"
+            className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#111622] px-2 py-1 text-xs text-slate-200 transition hover:border-sky-500/50 hover:bg-slate-800"
           >
             <Download className="h-3.5 w-3.5 text-sky-400" />
-            <span className="hidden lg:inline">PNG</span>
+            <span className="hidden lg:inline">PNG保存</span>
           </button>
+          <button
+            type="button"
+            onClick={() => handleExportPng(true)}
+            title="背景透過PNGで保存（Discord・動画向け）"
+            className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#111622] px-2 py-1 text-xs text-slate-200 transition hover:border-indigo-500/50 hover:bg-slate-800"
+          >
+            <ImageIcon className="h-3.5 w-3.5 text-indigo-400" />
+            <span className="hidden lg:inline">透過PNG</span>
+          </button>
+
+          <div className="mx-1 h-4 w-px bg-slate-800" />
+
           <button
             type="button"
             onClick={handleExportJson}
-            title="プロジェクト全体をJSONでエクスポート"
+            title="全コンテンツフォルダをJSONで保存"
             className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
           >
             <FileJson className="h-3.5 w-3.5 text-emerald-400" />
-            <span className="hidden lg:inline">JSON保存</span>
+            <span className="hidden xl:inline">全JSON保存</span>
           </button>
           <button
             type="button"
             onClick={() => importInputRef.current?.click()}
-            title="JSONファイルをインポート"
+            title="JSONファイルを読み込み"
             className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
           >
             <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
-            <span className="hidden lg:inline">読込</span>
+            <span className="hidden xl:inline">読込</span>
           </button>
           <input
             ref={importInputRef}
@@ -506,10 +740,9 @@ export const App: React.FC = () => {
 
         {/* Right: Peers & Cloud Share */}
         <div className="flex items-center gap-2">
-          {/* Online Peers */}
           <div className="hidden items-center -space-x-1.5 sm:flex" title="参加中のメンバー">
             <div
-              className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-slate-900 text-[10px] font-bold text-slate-950"
+              className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#0d111a] text-[10px] font-bold text-slate-950"
               style={{ backgroundColor: user.color }}
               title={`${user.name} (あなた)`}
             >
@@ -518,7 +751,7 @@ export const App: React.FC = () => {
             {peers.map((p) => (
               <div
                 key={p.clientId}
-                className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-slate-900 text-[10px] font-bold text-slate-950"
+                className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#0d111a] text-[10px] font-bold text-slate-950"
                 style={{ backgroundColor: p.color }}
                 title={p.name}
               >
@@ -530,13 +763,16 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsSettingsOpen(true)}
-            title={connError || (syncMode === 'supabase' ? 'Supabaseクラウド同期' : 'ローカル同期モード')}
+            title={
+              connError ||
+              (syncMode === 'supabase' ? 'Supabaseクラウド同期' : 'ローカル同期モード')
+            }
             className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
               connStatus === 'error'
                 ? 'bg-red-500/20 text-red-300 ring-1 ring-red-500/50'
                 : syncMode === 'supabase'
                 ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30'
-                : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                : 'bg-indigo-500 text-white hover:bg-indigo-400'
             }`}
           >
             {connStatus === 'error' ? (
@@ -547,55 +783,51 @@ export const App: React.FC = () => {
               <Share2 className="h-3.5 w-3.5" />
             )}
             <span>{syncMode === 'supabase' ? 'クラウド同期' : '共有 / クラウド'}</span>
-            {connStatus === 'connected' && (
-              <Wifi className="h-3 w-3 opacity-75" />
-            )}
+            {connStatus === 'connected' && <Wifi className="h-3 w-3 opacity-80" />}
           </button>
         </div>
       </header>
 
-      {/* Main Workspace */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <PalettePanel onAddObject={handleAddObject} />
+      {/* Top Drawing & Action Toolbar (RaidCanvas style) */}
+      <TopToolbar
+        activeTool={activeTool}
+        lineToolStyle={lineToolStyle}
+        penColor={penColor}
+        penWidth={penWidth}
+        selectedObject={selectedObject}
+        canUndo={historyPast.length > 0}
+        canRedo={historyFuture.length > 0}
+        snapToGrid={snapToGrid}
+        zoom={zoom}
+        onSelectTool={setActiveTool}
+        onChangeLineStyle={setLineToolStyle}
+        onChangePenColor={setPenColor}
+        onChangePenWidth={setPenWidth}
+        onAddShape={(obj) => {
+          handleAddObject(obj);
+          setActiveTool('select');
+        }}
+        onQuickUploadImage={handleQuickUploadImage}
+        onDuplicateSelected={() => selectedId && handleDuplicateObject(selectedId)}
+        onToggleLockSelected={() =>
+          selectedObject &&
+          handleUpdateObject(selectedObject.id, { locked: !selectedObject.locked }, true)
+        }
+        onDeleteSelected={() => selectedId && handleDeleteObject(selectedId)}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onToggleSnap={() => setSnapToGrid((v) => !v)}
+        onChangeZoom={setZoom}
+      />
 
-        <main className="relative flex-1 overflow-hidden">
-          {activeSlide && (
-            <RaidCanvas
-              svgRef={svgRef}
-              arena={project.arena}
-              objects={activeSlide.objects}
-              selectedId={selectedId}
-              snapToGrid={snapToGrid}
-              peers={peers}
-              activeSlideId={activeSlide.id}
-              onSelect={setSelectedId}
-              onUpdateObject={handleUpdateObject}
-              onCursorMove={(c) => syncClientRef.current?.broadcastCursor(c)}
-            />
-          )}
-
-          {toast && (
-            <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 rounded-full border border-amber-500/40 bg-slate-900/95 px-4 py-1.5 text-xs font-medium text-amber-200 shadow-xl">
-              {toast}
-            </div>
-          )}
-        </main>
-
-        <InspectorPanel
-          selectedObject={selectedObject}
-          arena={project.arena}
-          onUpdateObject={handleUpdateObject}
-          onDuplicateObject={handleDuplicateObject}
-          onDeleteObject={handleDeleteObject}
-          onUpdateArena={handleUpdateArena}
-        />
-      </div>
-
-      {/* Bottom Slide Deck */}
+      {/* Content Folders & Phase Switcher Bar (directly under TopToolbar) */}
       <SlideDeck
-        slides={project.slides}
+        folders={project.folders}
+        activeFolder={activeFolder}
+        slides={activeFolder.slides}
         activeSlideId={activeSlide?.id ?? ''}
-        isPlaying={isPlaying}
+        onSelectFolder={handleSelectFolder}
+        onOpenFolderModal={() => setIsFolderModalOpen(true)}
         onSelectSlide={(id) => {
           setActiveSlideId(id);
           setSelectedId(null);
@@ -605,7 +837,85 @@ export const App: React.FC = () => {
         onDeleteSlide={handleDeleteSlide}
         onMoveSlide={handleMoveSlide}
         onUpdateSlideMeta={handleUpdateSlideMeta}
-        onTogglePlay={() => setIsPlaying((v) => !v)}
+      />
+
+      {/* Main Workspace */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <PalettePanel
+          slideTitle={`${activeFolder.name} - ${activeSlide?.title ?? ''}`}
+          slideObjects={activeSlide?.objects ?? []}
+          customAssets={project.customAssets ?? []}
+          onAddObject={(obj) => {
+            handleAddObject(obj);
+            setActiveTool('select');
+          }}
+          onApplyPreset={handleApplyPreset}
+          onScaleRoles={handleScaleRoles}
+          onAddCustomAssets={handleAddCustomAssets}
+          onDeleteCustomAsset={handleDeleteCustomAsset}
+        />
+
+        <main className="relative flex-1 overflow-hidden">
+          {activeSlide && (
+            <RaidCanvas
+              svgRef={svgRef}
+              arena={activeFolder.arena}
+              objects={activeSlide.objects}
+              selectedId={selectedId}
+              snapToGrid={snapToGrid}
+              zoom={zoom}
+              activeTool={activeTool}
+              lineToolStyle={lineToolStyle}
+              penColor={penColor}
+              penWidth={penWidth}
+              peers={peers}
+              activeSlideId={activeSlide.id}
+              onSelect={setSelectedId}
+              onCreateObject={(obj, switchToSelect) => {
+                handleAddObject(obj);
+                if (switchToSelect) setActiveTool('select');
+              }}
+              onUpdateObject={handleUpdateObject}
+              onCursorMove={(c) => syncClientRef.current?.broadcastCursor(c)}
+            />
+          )}
+
+          {toast && (
+            <div className="pointer-events-none absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full border border-indigo-500/40 bg-[#111622]/95 px-4 py-1.5 text-xs font-medium text-indigo-200 shadow-xl">
+              {toast}
+            </div>
+          )}
+        </main>
+
+        <InspectorPanel
+          objects={activeSlide?.objects ?? []}
+          selectedId={selectedId}
+          selectedObject={selectedObject}
+          arena={activeFolder.arena}
+          onSelect={setSelectedId}
+          onUpdateObject={handleUpdateObject}
+          onDuplicateObject={handleDuplicateObject}
+          onDeleteObject={handleDeleteObject}
+          onUpdateArena={handleUpdateArena}
+        />
+      </div>
+
+      {/* Content Folder Manager Modal */}
+      <ContentFolderModal
+        isOpen={isFolderModalOpen}
+        folders={project.folders}
+        activeFolderId={activeFolder.id}
+        onClose={() => setIsFolderModalOpen(false)}
+        onSelectFolder={handleSelectFolder}
+        onAddFolder={handleAddFolder}
+        onUpdateFolder={handleUpdateFolderMeta}
+        onDuplicateFolder={handleDuplicateFolder}
+        onDeleteFolder={handleDeleteFolder}
+        onExportFolder={(folder) => {
+          exportFolderToJson(folder);
+          showToast(`「${folder.name}」をJSON保存しました`);
+        }}
+        onImportFolderFile={handleImportFolderFile}
       />
 
       {/* Cloud & Share Modal */}

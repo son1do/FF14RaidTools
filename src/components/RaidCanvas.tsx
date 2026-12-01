@@ -5,9 +5,14 @@ import {
   BoardObject,
   CANVAS_CENTER,
   CANVAS_SIZE,
+  EditorTool,
   PeerPresence,
+  PenPoint,
   WAYMARK_STYLES,
 } from '../types/raid';
+import { createArrowObject, createPenObject, createTextObject } from '../lib/defaults';
+import { getJobIconUrl } from '../lib/jobs';
+import { getDiceStyle, TARGET_MARKER_MAP } from '../lib/markers';
 
 interface RaidCanvasProps {
   svgRef: React.RefObject<SVGSVGElement | null>;
@@ -15,9 +20,15 @@ interface RaidCanvasProps {
   objects: BoardObject[];
   selectedId: string | null;
   snapToGrid: boolean;
+  zoom: number;
+  activeTool: EditorTool;
+  lineToolStyle: 'arrow' | 'line' | 'tether';
+  penColor: string;
+  penWidth: number;
   peers: PeerPresence[];
   activeSlideId: string;
   onSelect: (id: string | null) => void;
+  onCreateObject: (obj: BoardObject, switchToSelect?: boolean) => void;
   onUpdateObject: (id: string, patch: Partial<BoardObject>, commit?: boolean) => void;
   onCursorMove: (cursor?: { x: number; y: number }) => void;
 }
@@ -83,7 +94,10 @@ function getRotateHandleDistance(obj: BoardObject): number {
       return obj.radius + 26;
     case 'aoe_line':
       return obj.length + 26;
+    case 'aoe_cross':
+      return obj.length / 2 + 26;
     case 'aoe_circle':
+    case 'aoe_safe':
       return obj.radius + 26;
     case 'aoe_donut':
       return obj.outerRadius + 26;
@@ -92,6 +106,10 @@ function getRotateHandleDistance(obj: BoardObject): number {
     case 'role':
       return obj.size + 26;
     case 'waymark':
+      return obj.size + 24;
+    case 'marker':
+    case 'dice':
+    case 'image':
       return obj.size + 24;
     default:
       return 48;
@@ -104,13 +122,26 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   objects,
   selectedId,
   snapToGrid,
+  zoom,
+  activeTool,
+  lineToolStyle,
+  penColor,
+  penWidth,
   peers,
   activeSlideId,
   onSelect,
+  onCreateObject,
   onUpdateObject,
   onCursorMove,
 }) => {
   const [dragState, setDragState] = useState<DragState | null>(null);
+  const [draftPen, setDraftPen] = useState<PenPoint[] | null>(null);
+  const [draftLine, setDraftLine] = useState<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
   const hasMovedRef = useRef(false);
 
   const getSvgCoords = (e: React.PointerEvent<SVGElement>): { x: number; y: number } => {
@@ -123,6 +154,7 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   };
 
   const handlePointerDownObject = (e: React.PointerEvent<SVGGElement>, obj: BoardObject) => {
+    if (activeTool !== 'select') return;
     e.stopPropagation();
     onSelect(obj.id);
     if (obj.locked) return;
@@ -142,9 +174,55 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
     });
   };
 
+  const handlePointerDownCanvas = (e: React.PointerEvent<SVGSVGElement>) => {
+    const pt = getSvgCoords(e);
+    if (activeTool === 'select') {
+      onSelect(null);
+      return;
+    }
+    if (activeTool === 'text') {
+      onCreateObject(createTextObject(snap(pt.x, snapToGrid), snap(pt.y, snapToGrid)), true);
+      return;
+    }
+    if (activeTool === 'pen') {
+      (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+      setDraftPen([{ x: pt.x, y: pt.y }]);
+      return;
+    }
+    if (activeTool === 'line') {
+      (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+      const sx = snap(pt.x, snapToGrid);
+      const sy = snap(pt.y, snapToGrid);
+      setDraftLine({ x1: sx, y1: sy, x2: sx, y2: sy });
+    }
+  };
+
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const pt = getSvgCoords(e);
     onCursorMove({ x: Math.round(pt.x), y: Math.round(pt.y) });
+
+    if (draftPen) {
+      const last = draftPen[draftPen.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 3) {
+        setDraftPen((prev) => (prev ? [...prev, { x: pt.x, y: pt.y }] : prev));
+      }
+      return;
+    }
+
+    if (draftLine) {
+      let x2 = snap(pt.x, snapToGrid);
+      let y2 = snap(pt.y, snapToGrid);
+      if (e.shiftKey) {
+        const dx = x2 - draftLine.x1;
+        const dy = y2 - draftLine.y1;
+        const len = Math.hypot(dx, dy);
+        const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+        x2 = Math.round(draftLine.x1 + len * Math.cos(angle));
+        y2 = Math.round(draftLine.y1 + len * Math.sin(angle));
+      }
+      setDraftLine((prev) => (prev ? { ...prev, x2, y2 } : prev));
+      return;
+    }
 
     if (!dragState) return;
     hasMovedRef.current = true;
@@ -197,6 +275,29 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
   };
 
   const handlePointerUp = () => {
+    if (draftPen) {
+      if (draftPen.length >= 2) {
+        onCreateObject(createPenObject(draftPen, penColor, penWidth), false);
+      }
+      setDraftPen(null);
+      return;
+    }
+    if (draftLine) {
+      if (Math.hypot(draftLine.x2 - draftLine.x1, draftLine.y2 - draftLine.y1) >= 12) {
+        onCreateObject(
+          createArrowObject(
+            draftLine.x1,
+            draftLine.y1,
+            draftLine.x2,
+            draftLine.y2,
+            lineToolStyle
+          ),
+          false
+        );
+      }
+      setDraftLine(null);
+      return;
+    }
     if (dragState && hasMovedRef.current) {
       const target = objects.find((o) => o.id === dragState.id);
       if (target) {
@@ -311,6 +412,14 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
     const isSelected = obj.id === selectedId;
 
     if (obj.type === 'arrow') {
+      const isTether = obj.style === 'tether';
+      const isPlainLine = obj.style === 'line';
+      const dashArray =
+        obj.strokeStyle === 'dotted'
+          ? `2 ${Math.max(6, obj.strokeWidth * 2)}`
+          : obj.strokeStyle === 'dashed' || (!obj.strokeStyle && obj.dashed)
+          ? '10 8'
+          : undefined;
       const dx = obj.endX - obj.x;
       const dy = obj.endY - obj.y;
       const len = Math.hypot(dx, dy) || 1;
@@ -343,17 +452,68 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
             stroke="transparent"
             strokeWidth={Math.max(18, obj.strokeWidth + 14)}
           />
-          <line
-            x1={obj.x}
-            y1={obj.y}
-            x2={baseX}
-            y2={baseY}
-            stroke={obj.color}
-            strokeWidth={obj.strokeWidth}
-            strokeLinecap="round"
-            strokeDasharray={obj.dashed ? '10 8' : undefined}
-          />
-          <polygon points={`${tipX},${tipY} ${leftX},${leftY} ${rightX},${rightY}`} fill={obj.color} />
+          {isTether ? (
+            <>
+              <line
+                x1={obj.x}
+                y1={obj.y}
+                x2={obj.endX}
+                y2={obj.endY}
+                stroke={obj.color}
+                strokeOpacity={0.35}
+                strokeWidth={obj.strokeWidth + 8}
+                strokeLinecap="round"
+              />
+              <line
+                x1={obj.x}
+                y1={obj.y}
+                x2={obj.endX}
+                y2={obj.endY}
+                stroke={obj.color}
+                strokeWidth={obj.strokeWidth}
+                strokeLinecap="round"
+                strokeDasharray={dashArray}
+              />
+              <line
+                x1={obj.x}
+                y1={obj.y}
+                x2={obj.endX}
+                y2={obj.endY}
+                stroke="#ffffff"
+                strokeOpacity={0.75}
+                strokeWidth={Math.max(1.5, obj.strokeWidth * 0.35)}
+                strokeLinecap="round"
+                strokeDasharray={dashArray}
+              />
+              <circle cx={obj.x} cy={obj.y} r={obj.strokeWidth + 1.5} fill={obj.color} stroke="#ffffff" strokeWidth={1.5} />
+              <circle cx={obj.endX} cy={obj.endY} r={obj.strokeWidth + 1.5} fill={obj.color} stroke="#ffffff" strokeWidth={1.5} />
+            </>
+          ) : isPlainLine ? (
+            <line
+              x1={obj.x}
+              y1={obj.y}
+              x2={obj.endX}
+              y2={obj.endY}
+              stroke={obj.color}
+              strokeWidth={obj.strokeWidth}
+              strokeLinecap="round"
+              strokeDasharray={dashArray}
+            />
+          ) : (
+            <>
+              <line
+                x1={obj.x}
+                y1={obj.y}
+                x2={baseX}
+                y2={baseY}
+                stroke={obj.color}
+                strokeWidth={obj.strokeWidth}
+                strokeLinecap="round"
+                strokeDasharray={dashArray}
+              />
+              <polygon points={`${tipX},${tipY} ${leftX},${leftY} ${rightX},${rightY}`} fill={obj.color} />
+            </>
+          )}
           {isSelected && (
             <g data-export-ignore="true">
               <circle
@@ -401,77 +561,214 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
         className={obj.locked ? 'cursor-not-allowed' : 'cursor-move'}
       >
         {obj.type === 'aoe_circle' && (
-          <>
+          <g filter="url(#ff14-glow)">
             <circle
               cx={0}
               cy={0}
               r={obj.radius}
               fill={obj.color}
-              fillOpacity={0.42}
+              fillOpacity={0.28}
               stroke={obj.color}
-              strokeWidth={2.5}
+              strokeWidth={3}
             />
             <circle
               cx={0}
               cy={0}
-              r={Math.max(4, obj.radius - 6)}
+              r={obj.radius}
+              fill="url(#ff14-aoe-rim)"
+              fillOpacity={0.65}
+            />
+            <circle
+              cx={0}
+              cy={0}
+              r={Math.max(4, obj.radius - 5)}
               fill="none"
               stroke="#fef08a"
-              strokeOpacity={0.45}
-              strokeWidth={1.2}
+              strokeOpacity={0.78}
+              strokeWidth={1.6}
             />
-          </>
+            <circle
+              cx={0}
+              cy={0}
+              r={Math.max(4, obj.radius * 0.5)}
+              fill="none"
+              stroke="#fde047"
+              strokeOpacity={0.25}
+              strokeWidth={1}
+              strokeDasharray="6 6"
+            />
+          </g>
         )}
 
         {obj.type === 'aoe_donut' && (
-          <>
+          <g filter="url(#ff14-glow)">
             <path
               d={describeDonutPath(obj.outerRadius, obj.innerRadius)}
               fill={obj.color}
-              fillOpacity={0.42}
+              fillOpacity={0.36}
               fillRule="evenodd"
               stroke={obj.color}
-              strokeWidth={2.5}
+              strokeWidth={3}
+            />
+            <circle
+              cx={0}
+              cy={0}
+              r={Math.max(4, obj.outerRadius - 5)}
+              fill="none"
+              stroke="#fef08a"
+              strokeOpacity={0.75}
+              strokeWidth={1.5}
+            />
+            <circle
+              cx={0}
+              cy={0}
+              r={obj.innerRadius + 4}
+              fill="none"
+              stroke="#fef08a"
+              strokeOpacity={0.85}
+              strokeWidth={1.8}
             />
             <circle
               cx={0}
               cy={0}
               r={obj.innerRadius}
               fill="none"
-              stroke="#fef08a"
+              stroke="#ffffff"
+              strokeOpacity={0.75}
               strokeWidth={1.5}
               strokeDasharray="6 4"
             />
-          </>
+          </g>
         )}
 
         {obj.type === 'aoe_cone' && (
-          <path
-            d={describeConePath(obj.radius, obj.angle)}
-            fill={obj.color}
-            fillOpacity={0.44}
-            stroke={obj.color}
-            strokeWidth={2.5}
-            strokeLinejoin="round"
-          />
+          <g filter="url(#ff14-glow)">
+            <path
+              d={describeConePath(obj.radius, obj.angle)}
+              fill={obj.color}
+              fillOpacity={0.36}
+              stroke={obj.color}
+              strokeWidth={3}
+              strokeLinejoin="round"
+            />
+            <path
+              d={describeConePath(Math.max(10, obj.radius - 5), Math.max(5, obj.angle - 2))}
+              fill="none"
+              stroke="#fef08a"
+              strokeOpacity={0.75}
+              strokeWidth={1.5}
+              strokeLinejoin="round"
+            />
+          </g>
         )}
 
         {obj.type === 'aoe_line' && (
-          <rect
-            x={-obj.width / 2}
-            y={-obj.length}
-            width={obj.width}
-            height={obj.length}
-            fill={obj.color}
-            fillOpacity={0.42}
-            stroke={obj.color}
-            strokeWidth={2.5}
-            rx={3}
-          />
+          <g filter="url(#ff14-glow)">
+            <rect
+              x={-obj.width / 2}
+              y={-obj.length}
+              width={obj.width}
+              height={obj.length}
+              fill={obj.color}
+              fillOpacity={0.35}
+              stroke={obj.color}
+              strokeWidth={3}
+              rx={4}
+            />
+            <rect
+              x={-obj.width / 2 + 4}
+              y={-obj.length + 4}
+              width={Math.max(4, obj.width - 8)}
+              height={Math.max(4, obj.length - 8)}
+              fill="none"
+              stroke="#fef08a"
+              strokeOpacity={0.75}
+              strokeWidth={1.5}
+              rx={2}
+            />
+            {/* Directional chevrons along the beam */}
+            {[0.25, 0.5, 0.75].map((t) => (
+              <polyline
+                key={t}
+                points={`${-obj.width * 0.22},${-obj.length * t + 7} 0,${-obj.length * t - 5} ${obj.width * 0.22},${-obj.length * t + 7}`}
+                fill="none"
+                stroke="#fef08a"
+                strokeOpacity={0.5}
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))}
+          </g>
+        )}
+
+        {obj.type === 'aoe_cross' && (() => {
+          const hw = obj.width / 2;
+          const hl = obj.length / 2;
+          const path = `M ${-hw} ${-hl} L ${hw} ${-hl} L ${hw} ${-hw} L ${hl} ${-hw} L ${hl} ${hw} L ${hw} ${hw} L ${hw} ${hl} L ${-hw} ${hl} L ${-hw} ${hw} L ${-hl} ${hw} L ${-hl} ${-hw} L ${-hw} ${-hw} Z`;
+          return (
+            <g filter="url(#ff14-glow)">
+              <path
+                d={path}
+                fill={obj.color}
+                fillOpacity={0.36}
+                stroke={obj.color}
+                strokeWidth={3}
+                strokeLinejoin="round"
+              />
+              <path
+                d={path}
+                fill="none"
+                stroke="#fef08a"
+                strokeOpacity={0.72}
+                strokeWidth={1.4}
+                transform="scale(0.97)"
+              />
+            </g>
+          );
+        })()}
+
+        {obj.type === 'aoe_safe' && (
+          <g filter="url(#ff14-glow)">
+            <circle
+              cx={0}
+              cy={0}
+              r={obj.radius}
+              fill="url(#ff14-safe-radial)"
+              stroke={obj.color}
+              strokeWidth={2.8}
+              strokeDasharray="8 5"
+            />
+            <circle
+              cx={0}
+              cy={0}
+              r={Math.max(6, obj.radius - 6)}
+              fill="none"
+              stroke="#bbf7d0"
+              strokeOpacity={0.7}
+              strokeWidth={1.3}
+            />
+            <g transform={`rotate(${-obj.rotation})`}>
+              <text
+                x={0}
+                y={1}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill="#dcfce7"
+                stroke="#052e16"
+                strokeWidth={3}
+                paintOrder="stroke"
+                fontSize={Math.max(13, Math.min(22, obj.radius * 0.34))}
+                fontWeight="800"
+              >
+                {obj.label || '安置'}
+              </text>
+            </g>
+          </g>
         )}
 
         {obj.type === 'mechanic' && (
-          <>
+          <g filter="url(#ff14-glow)">
             {obj.mechanicKind === 'stack' && (
               <g>
                 <circle
@@ -479,20 +776,87 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
                   cy={0}
                   r={obj.radius}
                   fill={obj.color}
-                  fillOpacity={0.18}
+                  fillOpacity={0.14}
                   stroke={obj.color}
-                  strokeWidth={2.5}
-                  strokeDasharray="6 4"
+                  strokeWidth={2.8}
+                  strokeDasharray="8 5"
+                />
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius * 0.32}
+                  fill={obj.color}
+                  fillOpacity={0.35}
+                  stroke="#fef9c3"
+                  strokeWidth={2}
                 />
                 {[0, 90, 180, 270].map((deg) => (
                   <g key={deg} transform={`rotate(${deg})`}>
+                    {/* Double FF14-style inward chevron arrows */}
                     <polygon
-                      points={`0,${-obj.radius * 0.35} -9,${-obj.radius * 0.85} 9,${-obj.radius * 0.85}`}
+                      points={`0,${-obj.radius * 0.38} -10,${-obj.radius * 0.66} 10,${-obj.radius * 0.66}`}
                       fill={obj.color}
+                      stroke="#fef9c3"
+                      strokeWidth={1.2}
+                    />
+                    <polyline
+                      points={`-12,${-obj.radius * 0.9} 0,${-obj.radius * 0.68} 12,${-obj.radius * 0.9}`}
+                      fill="none"
+                      stroke="#fef08a"
+                      strokeWidth={3.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
                     />
                   </g>
                 ))}
-                <circle cx={0} cy={0} r={8} fill={obj.color} />
+                <circle cx={0} cy={0} r={6} fill="#ffffff" />
+              </g>
+            )}
+
+            {obj.mechanicKind === 'pair_stack' && (
+              <g>
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius}
+                  fill={obj.color}
+                  fillOpacity={0.16}
+                  stroke={obj.color}
+                  strokeWidth={2.6}
+                  strokeDasharray="6 4"
+                />
+                {[0, 180].map((deg) => (
+                  <g key={deg} transform={`rotate(${deg})`}>
+                    <polygon
+                      points={`0,${-obj.radius * 0.38} -9,${-obj.radius * 0.72} 9,${-obj.radius * 0.72}`}
+                      fill={obj.color}
+                      stroke="#fef9c3"
+                      strokeWidth={1.2}
+                    />
+                    <polyline
+                      points={`-10,${-obj.radius * 0.94} 0,${-obj.radius * 0.74} 10,${-obj.radius * 0.94}`}
+                      fill="none"
+                      stroke="#fef08a"
+                      strokeWidth={3}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                ))}
+                <g transform={`rotate(${-obj.rotation})`}>
+                  <circle cx={0} cy={0} r={13} fill="#0f172a" stroke={obj.color} strokeWidth={2} />
+                  <text
+                    x={0}
+                    y={0.5}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fill="#fef08a"
+                    fontSize={12}
+                    fontWeight="900"
+                  >
+                    ×2
+                  </text>
+                </g>
               </g>
             )}
 
@@ -502,30 +866,30 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
                   cx={0}
                   cy={0}
                   r={obj.radius}
-                  fill={obj.color}
-                  fillOpacity={0.15}
+                  fill="url(#ff14-prox-radial)"
                   stroke={obj.color}
+                  strokeWidth={2.2}
+                />
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius * 0.72}
+                  fill="none"
+                  stroke="#e9d5ff"
+                  strokeOpacity={0.75}
+                  strokeWidth={2}
+                  strokeDasharray="6 5"
+                />
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius * 0.44}
+                  fill="none"
+                  stroke="#f3e8ff"
+                  strokeOpacity={0.9}
                   strokeWidth={2}
                 />
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius * 0.65}
-                  fill={obj.color}
-                  fillOpacity={0.22}
-                  stroke={obj.color}
-                  strokeWidth={1.8}
-                  strokeDasharray="5 4"
-                />
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={obj.radius * 0.32}
-                  fill={obj.color}
-                  fillOpacity={0.45}
-                  stroke="#ffffff"
-                  strokeWidth={1.5}
-                />
+                <circle cx={0} cy={0} r={obj.radius * 0.2} fill="#ffffff" fillOpacity={0.95} />
               </g>
             )}
 
@@ -536,16 +900,35 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
                   cy={0}
                   r={obj.radius}
                   fill={obj.color}
-                  fillOpacity={0.16}
+                  fillOpacity={0.14}
                   stroke={obj.color}
-                  strokeWidth={2.2}
+                  strokeWidth={2.5}
                   strokeDasharray="7 5"
+                />
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius * 0.35}
+                  fill={obj.color}
+                  fillOpacity={0.22}
+                  stroke="#e0f2fe"
+                  strokeWidth={1.5}
                 />
                 {[45, 135, 225, 315].map((deg) => (
                   <g key={deg} transform={`rotate(${deg})`}>
+                    <line
+                      x1={0}
+                      y1={-obj.radius * 0.42}
+                      x2={0}
+                      y2={-obj.radius * 0.78}
+                      stroke={obj.color}
+                      strokeWidth={2.6}
+                    />
                     <polygon
-                      points={`0,${-obj.radius * 0.92} -6,${-obj.radius * 0.62} 6,${-obj.radius * 0.62}`}
+                      points={`0,${-obj.radius * 0.95} -7,${-obj.radius * 0.68} 7,${-obj.radius * 0.68}`}
                       fill={obj.color}
+                      stroke="#e0f2fe"
+                      strokeWidth={1}
                     />
                   </g>
                 ))}
@@ -559,34 +942,40 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
                   cy={0}
                   r={obj.radius}
                   fill={obj.color}
-                  fillOpacity={0.25}
+                  fillOpacity={0.26}
                   stroke={obj.color}
-                  strokeWidth={3}
+                  strokeWidth={3.5}
                 />
                 <circle
                   cx={0}
                   cy={0}
-                  r={obj.radius * 0.55}
+                  r={obj.radius * 0.78}
                   fill="none"
                   stroke="#fef08a"
                   strokeWidth={2}
+                  strokeDasharray="8 4"
                 />
-                <line
-                  x1={0}
-                  y1={-obj.radius * 0.7}
-                  x2={0}
-                  y2={obj.radius * 0.7}
-                  stroke="#fef08a"
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius * 0.34}
+                  fill="#fef08a"
+                  fillOpacity={0.45}
+                  stroke="#ffffff"
                   strokeWidth={2}
                 />
-                <line
-                  x1={-obj.radius * 0.7}
-                  y1={0}
-                  x2={obj.radius * 0.7}
-                  y2={0}
-                  stroke="#fef08a"
-                  strokeWidth={2}
-                />
+                {[0, 90, 180, 270].map((deg) => (
+                  <line
+                    key={deg}
+                    x1={0}
+                    y1={-obj.radius * 0.38}
+                    x2={0}
+                    y2={-obj.radius * 0.92}
+                    stroke="#fef08a"
+                    strokeWidth={2.2}
+                    transform={`rotate(${deg})`}
+                  />
+                ))}
               </g>
             )}
 
@@ -595,60 +984,163 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
                 <circle
                   cx={0}
                   cy={0}
-                  r={obj.radius * 0.45}
+                  r={obj.radius * 0.42}
                   fill={obj.color}
-                  fillOpacity={0.25}
+                  fillOpacity={0.3}
+                  stroke="#dbeafe"
+                  strokeWidth={2.2}
+                />
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius * 0.72}
+                  fill="none"
                   stroke={obj.color}
-                  strokeWidth={2}
+                  strokeOpacity={0.45}
+                  strokeWidth={1.6}
+                  strokeDasharray="5 5"
                 />
                 {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
                   <g key={deg} transform={`rotate(${deg})`}>
                     <line
                       x1={0}
-                      y1={-obj.radius * 0.48}
+                      y1={-obj.radius * 0.44}
                       x2={0}
-                      y2={-obj.radius * 0.85}
+                      y2={-obj.radius * 0.82}
                       stroke={obj.color}
-                      strokeWidth={2.5}
+                      strokeWidth={2.8}
+                      strokeLinecap="round"
                     />
                     <polygon
-                      points={`0,${-obj.radius} -5,${-obj.radius * 0.78} 5,${-obj.radius * 0.78}`}
-                      fill={obj.color}
+                      points={`0,${-obj.radius} -5.5,${-obj.radius * 0.76} 5.5,${-obj.radius * 0.76}`}
+                      fill="#dbeafe"
                     />
                   </g>
                 ))}
               </g>
             )}
-          </>
+
+            {obj.mechanicKind === 'gaze' && (
+              <g>
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius}
+                  fill={obj.color}
+                  fillOpacity={0.14}
+                  stroke={obj.color}
+                  strokeWidth={2.6}
+                  strokeDasharray="7 4"
+                />
+                {/* Menacing FF14 Look-away Eye */}
+                <path
+                  d={`M ${-obj.radius * 0.76} 0 Q 0 ${-obj.radius * 0.72} ${obj.radius * 0.76} 0 Q 0 ${obj.radius * 0.72} ${-obj.radius * 0.76} 0 Z`}
+                  fill="#1e0a14"
+                  stroke="#fca5a5"
+                  strokeWidth={2.6}
+                />
+                <circle cx={0} cy={0} r={obj.radius * 0.28} fill={obj.color} stroke="#fef2f2" strokeWidth={1.2} />
+                <ellipse cx={0} cy={0} rx={obj.radius * 0.07} ry={obj.radius * 0.24} fill="#0f172a" />
+                <circle cx={-obj.radius * 0.08} cy={-obj.radius * 0.08} r={obj.radius * 0.06} fill="#ffffff" />
+              </g>
+            )}
+
+            {obj.mechanicKind === 'flare' && (
+              <g>
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius}
+                  fill="url(#ff14-flare-radial)"
+                  stroke={obj.color}
+                  strokeWidth={2.6}
+                />
+                {[0, 120, 240].map((deg) => (
+                  <g key={deg} transform={`rotate(${deg})`}>
+                    <polygon
+                      points={`0,${-obj.radius * 0.92} -9,${-obj.radius * 0.3} 9,${-obj.radius * 0.3}`}
+                      fill="#fef08a"
+                      fillOpacity={0.85}
+                      stroke={obj.color}
+                      strokeWidth={1.4}
+                    />
+                  </g>
+                ))}
+                <circle cx={0} cy={0} r={obj.radius * 0.22} fill="#ffffff" stroke="#fef08a" strokeWidth={2} />
+              </g>
+            )}
+
+            {obj.mechanicKind === 'tankbuster' && (
+              <g>
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius}
+                  fill={obj.color}
+                  fillOpacity={0.2}
+                  stroke={obj.color}
+                  strokeWidth={3.2}
+                />
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={obj.radius * 0.68}
+                  fill="none"
+                  stroke="#fecaca"
+                  strokeWidth={2}
+                  strokeDasharray="10 5"
+                />
+                {[0, 90, 180, 270].map((deg) => (
+                  <g key={deg} transform={`rotate(${deg})`}>
+                    <polygon
+                      points={`0,${-obj.radius * 0.42} -6,${-obj.radius * 1.08} 6,${-obj.radius * 1.08}`}
+                      fill={obj.color}
+                      stroke="#fecaca"
+                      strokeWidth={1}
+                    />
+                  </g>
+                ))}
+                <circle cx={0} cy={0} r={5} fill="#fecaca" />
+              </g>
+            )}
+          </g>
         )}
 
         {obj.type === 'boss' && (
-          <g>
-            {/* Target Ring */}
-            <circle
-              cx={0}
-              cy={0}
-              r={obj.radius}
-              fill={obj.color}
-              fillOpacity={0.18}
+          <g filter="url(#ff14-glow)">
+            {/* Soft radial fill */}
+            <circle cx={0} cy={0} r={obj.radius} fill="url(#ff14-boss-radial)" />
+            {/* Front & Flank target arc (270 deg, leaving South 90-deg rear positional open!) */}
+            <path
+              d={`M ${(-obj.radius * 0.707).toFixed(1)} ${(obj.radius * 0.707).toFixed(1)} A ${obj.radius} ${obj.radius} 0 1 1 ${(obj.radius * 0.707).toFixed(1)} ${(obj.radius * 0.707).toFixed(1)}`}
+              fill="none"
               stroke={obj.color}
-              strokeWidth={3}
+              strokeWidth={4}
+              strokeLinecap="round"
             />
-            {/* Rear positional indicator (South 90-deg arc dashed) */}
+            {/* Rear positional dashed indicator */}
             <path
               d={`M ${(-obj.radius * 0.707).toFixed(1)} ${(obj.radius * 0.707).toFixed(1)} A ${obj.radius} ${obj.radius} 0 0 0 ${(obj.radius * 0.707).toFixed(1)} ${(obj.radius * 0.707).toFixed(1)}`}
               fill="none"
-              stroke="#0f172a"
-              strokeWidth={4}
-              strokeDasharray="6 6"
+              stroke={obj.color}
+              strokeOpacity={0.35}
+              strokeWidth={2}
+              strokeDasharray="5 5"
             />
-            {/* Front facing arrow (North) */}
+            {/* Side flank notches */}
+            <line x1={-obj.radius - 5} y1={0} x2={-obj.radius + 7} y2={0} stroke="#fecaca" strokeWidth={2.2} />
+            <line x1={obj.radius - 7} y1={0} x2={obj.radius + 5} y2={0} stroke="#fecaca" strokeWidth={2.2} />
+            {/* Front facing FF14 target chevron (North) */}
             <polygon
-              points={`0,${-obj.radius - 14} -11,${-obj.radius + 3} 11,${-obj.radius + 3}`}
+              points={`0,${-obj.radius - 18} -13,${-obj.radius + 3} 0,${-obj.radius - 3} 13,${-obj.radius + 3}`}
               fill={obj.color}
               stroke="#fef2f2"
-              strokeWidth={1.2}
+              strokeWidth={1.5}
+              strokeLinejoin="round"
             />
+            {/* Center crosshair */}
+            <line x1={-8} y1={0} x2={8} y2={0} stroke={obj.color} strokeOpacity={0.45} strokeWidth={1.2} />
+            <line x1={0} y1={-8} x2={0} y2={8} stroke={obj.color} strokeOpacity={0.45} strokeWidth={1.2} />
             {/* Center label */}
             <g transform={`rotate(${-obj.rotation})`}>
               <text
@@ -656,9 +1148,12 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
                 y={0}
                 textAnchor="middle"
                 dominantBaseline="central"
-                fill="#fecaca"
+                fill="#fee2e2"
+                stroke="#450a0a"
+                strokeWidth={3}
+                paintOrder="stroke"
                 fontSize={Math.max(12, Math.min(18, obj.radius * 0.28))}
-                fontWeight="700"
+                fontWeight="800"
               >
                 {obj.label || (obj.bossKind === 'boss' ? 'BOSS' : 'ADD')}
               </text>
@@ -670,29 +1165,54 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
           const style = WAYMARK_STYLES[obj.waymarkType];
           const half = obj.size / 2;
           return (
-            <g>
+            <g filter="url(#ff14-glow)">
               {style.shape === 'circle' ? (
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={half}
-                  fill={style.color}
-                  fillOpacity={0.22}
-                  stroke={style.color}
-                  strokeWidth={3}
-                />
+                <>
+                  <circle
+                    cx={0}
+                    cy={0}
+                    r={half}
+                    fill={style.color}
+                    fillOpacity={0.2}
+                    stroke={style.color}
+                    strokeWidth={3.2}
+                  />
+                  <circle
+                    cx={0}
+                    cy={0}
+                    r={Math.max(4, half - 4.5)}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeOpacity={0.55}
+                    strokeWidth={1.2}
+                    strokeDasharray="6 3"
+                  />
+                </>
               ) : (
-                <rect
-                  x={-half}
-                  y={-half}
-                  width={obj.size}
-                  height={obj.size}
-                  rx={4}
-                  fill={style.color}
-                  fillOpacity={0.22}
-                  stroke={style.color}
-                  strokeWidth={3}
-                />
+                <>
+                  <rect
+                    x={-half}
+                    y={-half}
+                    width={obj.size}
+                    height={obj.size}
+                    rx={4}
+                    fill={style.color}
+                    fillOpacity={0.2}
+                    stroke={style.color}
+                    strokeWidth={3.2}
+                  />
+                  <rect
+                    x={-half + 4}
+                    y={-half + 4}
+                    width={Math.max(4, obj.size - 8)}
+                    height={Math.max(4, obj.size - 8)}
+                    rx={2}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeOpacity={0.55}
+                    strokeWidth={1.2}
+                  />
+                </>
               )}
               <g transform={`rotate(${-obj.rotation})`}>
                 <text
@@ -701,11 +1221,11 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
                   textAnchor="middle"
                   dominantBaseline="central"
                   fill="#ffffff"
-                  stroke="#0f172a"
-                  strokeWidth={3}
+                  stroke={style.color}
+                  strokeWidth={4}
                   paintOrder="stroke"
-                  fontSize={Math.max(14, obj.size * 0.56)}
-                  fontWeight="800"
+                  fontSize={Math.max(15, obj.size * 0.58)}
+                  fontWeight="900"
                 >
                   {obj.waymarkType}
                 </text>
@@ -715,28 +1235,291 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
         })()}
 
         {obj.type === 'role' && (
-          <g>
-            <circle
-              cx={0}
-              cy={0}
-              r={obj.size}
-              fill={obj.color}
-              stroke="#f8fafc"
-              strokeWidth={2.5}
-            />
+          obj.job ? (
             <g transform={`rotate(${-obj.rotation})`}>
+              {/* Official-style job icon PNG from /assets/jobs/*.png */}
+              <image
+                href={getJobIconUrl(obj.job)}
+                x={-obj.size}
+                y={-obj.size}
+                width={obj.size * 2}
+                height={obj.size * 2}
+                preserveAspectRatio="xMidYMid meet"
+              />
+              {/* Optional small bottom label pill (e.g. MT, D4, PLD) */}
+              {(obj.label ?? obj.roleType) !== '' && (
+                <g transform={`translate(0, ${obj.size + 4})`}>
+                  <rect
+                    x={-Math.max(18, (obj.label ?? obj.roleType).length * 4.5 + 8)}
+                    y={-8}
+                    width={Math.max(36, (obj.label ?? obj.roleType).length * 9 + 16)}
+                    height={16}
+                    rx={8}
+                    fill="#0f172a"
+                    stroke={obj.color}
+                    strokeWidth={1.5}
+                  />
+                  <text
+                    x={0}
+                    y={0.5}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fill="#f8fafc"
+                    fontSize={10}
+                    fontWeight="800"
+                  >
+                    {obj.label ?? obj.roleType}
+                  </text>
+                </g>
+              )}
+            </g>
+          ) : (
+            <g>
+              <circle
+                cx={0}
+                cy={0}
+                r={obj.size}
+                fill={obj.color}
+                stroke="#f8fafc"
+                strokeWidth={2.5}
+              />
+              <g transform={`rotate(${-obj.rotation})`}>
+                <text
+                  x={0}
+                  y={1}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#ffffff"
+                  fontSize={Math.max(11, obj.size * 0.58)}
+                  fontWeight="800"
+                >
+                  {obj.label || obj.roleType}
+                </text>
+              </g>
+            </g>
+          )
+        )}
+
+        {obj.type === 'marker' && (() => {
+          const meta = TARGET_MARKER_MAP[obj.markerKind];
+          const r = obj.size / 2;
+          const isAttack = obj.markerKind.startsWith('attack');
+          const isBind = obj.markerKind.startsWith('bind');
+          const isIgnore = obj.markerKind.startsWith('ignore');
+          return (
+            <g transform={`rotate(${-obj.rotation})`} filter="url(#ff14-glow)">
+              {isAttack ? (
+                <>
+                  {/* FF14 Attack Shield Emblem */}
+                  <polygon
+                    points={`0,${-r * 1.08} ${r * 0.95},${-r * 0.48} ${r * 0.8},${r * 0.62} 0,${r * 1.08} ${-r * 0.8},${r * 0.62} ${-r * 0.95},${-r * 0.48}`}
+                    fill={meta.bg}
+                    stroke={meta.color}
+                    strokeWidth={2.5}
+                    strokeLinejoin="round"
+                  />
+                  <text
+                    x={0}
+                    y={1}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fill="#ffffff"
+                    stroke="#7f1d1d"
+                    strokeWidth={2.5}
+                    paintOrder="stroke"
+                    fontSize={Math.max(14, obj.size * 0.56)}
+                    fontWeight="900"
+                  >
+                    {meta.short}
+                  </text>
+                </>
+              ) : isBind ? (
+                <>
+                  {/* FF14 Bind Chain Ring */}
+                  <circle cx={0} cy={0} r={r} fill={meta.bg} stroke={meta.color} strokeWidth={2.6} />
+                  <circle cx={0} cy={0} r={r * 0.76} fill="none" stroke="#c084fc" strokeWidth={1.6} strokeDasharray="4 3" />
+                  <text
+                    x={0}
+                    y={1}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fill="#ffffff"
+                    fontSize={Math.max(11, obj.size * 0.44)}
+                    fontWeight="900"
+                  >
+                    {meta.short}
+                  </text>
+                </>
+              ) : isIgnore ? (
+                <>
+                  {/* FF14 Ignore Prohibited Ring */}
+                  <circle cx={0} cy={0} r={r} fill={meta.bg} stroke="#f87171" strokeWidth={2.8} />
+                  <line x1={-r * 0.68} y1={-r * 0.68} x2={r * 0.68} y2={r * 0.68} stroke="#f87171" strokeOpacity={0.5} strokeWidth={3} />
+                  <text
+                    x={0}
+                    y={1}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fill="#ffffff"
+                    stroke="#7f1d1d"
+                    strokeWidth={2.5}
+                    paintOrder="stroke"
+                    fontSize={Math.max(11, obj.size * 0.44)}
+                    fontWeight="900"
+                  >
+                    {meta.short}
+                  </text>
+                </>
+              ) : obj.markerKind === 'circle' ? (
+                <circle cx={0} cy={0} r={r * 0.82} fill={meta.color} fillOpacity={0.18} stroke={meta.color} strokeWidth={4.2} />
+              ) : obj.markerKind === 'cross' ? (
+                <g stroke={meta.color} strokeWidth={4.8} strokeLinecap="round">
+                  <line x1={-r * 0.68} y1={-r * 0.68} x2={r * 0.68} y2={r * 0.68} />
+                  <line x1={r * 0.68} y1={-r * 0.68} x2={-r * 0.68} y2={r * 0.68} />
+                </g>
+              ) : obj.markerKind === 'triangle' ? (
+                <polygon
+                  points={`0,${-r * 0.88} ${r * 0.86},${r * 0.72} ${-r * 0.86},${r * 0.72}`}
+                  fill={meta.color}
+                  fillOpacity={0.18}
+                  stroke={meta.color}
+                  strokeWidth={4}
+                  strokeLinejoin="round"
+                />
+              ) : (
+                <rect
+                  x={-r * 0.76}
+                  y={-r * 0.76}
+                  width={r * 1.52}
+                  height={r * 1.52}
+                  rx={3}
+                  fill={meta.color}
+                  fillOpacity={0.18}
+                  stroke={meta.color}
+                  strokeWidth={4}
+                />
+              )}
+            </g>
+          );
+        })()}
+
+        {obj.type === 'dice' && (() => {
+          const st = getDiceStyle(obj.value);
+          const half = obj.size / 2;
+          // FF14 Limit Cut dot arrangement (1..8 glowing orbs)
+          const dotRadius = Math.max(2.2, obj.size * 0.09);
+          const count = obj.value;
+          const topCount = Math.ceil(count / 2);
+          const botCount = Math.floor(count / 2);
+          const renderDotRow = (n: number, y: number) => {
+            const spacing = Math.min(obj.size * 0.22, (obj.size * 0.72) / Math.max(1, n));
+            const startX = -((n - 1) * spacing) / 2;
+            return Array.from({ length: n }).map((_, i) => (
+              <circle
+                key={`${y}-${i}`}
+                cx={startX + i * spacing}
+                cy={y}
+                r={dotRadius}
+                fill="#ffffff"
+                stroke={st.stroke}
+                strokeWidth={0.8}
+              />
+            ));
+          };
+          return (
+            <g transform={`rotate(${-obj.rotation})`} filter="url(#ff14-glow)">
+              <rect
+                x={-half}
+                y={-half}
+                width={obj.size}
+                height={obj.size}
+                rx={7}
+                fill={st.fill}
+                stroke={st.stroke}
+                strokeWidth={2.5}
+              />
+              {/* Glowing Limit Cut dots at top */}
+              {botCount === 0
+                ? renderDotRow(topCount, -half * 0.42)
+                : (
+                  <>
+                    {renderDotRow(topCount, -half * 0.56)}
+                    {renderDotRow(botCount, -half * 0.24)}
+                  </>
+                )}
+              {/* Clear number at bottom */}
               <text
                 x={0}
-                y={1}
+                y={half * 0.42}
                 textAnchor="middle"
                 dominantBaseline="central"
                 fill="#ffffff"
-                fontSize={Math.max(11, obj.size * 0.58)}
-                fontWeight="800"
+                fontSize={Math.max(12, obj.size * 0.48)}
+                fontWeight="900"
               >
-                {obj.label || obj.roleType}
+                {obj.value}
               </text>
             </g>
+          );
+        })()}
+
+        {obj.type === 'image' && (
+          <g>
+            <image
+              href={obj.src}
+              x={-obj.size / 2}
+              y={-obj.size / 2}
+              width={obj.size}
+              height={obj.size}
+              preserveAspectRatio="xMidYMid meet"
+            />
+            {obj.label && (
+              <g transform={`rotate(${-obj.rotation}) translate(0, ${obj.size / 2 + 10})`}>
+                <rect
+                  x={-Math.max(20, obj.label.length * 4.5 + 8)}
+                  y={-8}
+                  width={Math.max(40, obj.label.length * 9 + 16)}
+                  height={16}
+                  rx={6}
+                  fill="rgba(15, 23, 42, 0.88)"
+                  stroke="rgba(148, 163, 184, 0.4)"
+                  strokeWidth={1}
+                />
+                <text
+                  x={0}
+                  y={0.5}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#f8fafc"
+                  fontSize={10}
+                  fontWeight="700"
+                >
+                  {obj.label}
+                </text>
+              </g>
+            )}
+          </g>
+        )}
+
+        {obj.type === 'pen' && (
+          <g>
+            {/* Invisible thicker hitbox for easy clicking */}
+            <polyline
+              points={obj.points.map((p) => `${p.x},${p.y}`).join(' ')}
+              fill="none"
+              stroke="transparent"
+              strokeWidth={Math.max(18, obj.strokeWidth + 14)}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <polyline
+              points={obj.points.map((p) => `${p.x},${p.y}`).join(' ')}
+              fill="none"
+              stroke={obj.color}
+              strokeWidth={obj.strokeWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </g>
         )}
 
@@ -819,28 +1602,53 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
 
   // Render AoEs below bosses/waymarks/roles/arrows/text for clean FF14 visual layering
   const layerOrder: Record<BoardObject['type'], number> = {
+    aoe_safe: 0.5,
     aoe_donut: 1,
     aoe_circle: 2,
     aoe_cone: 3,
     aoe_line: 4,
+    aoe_cross: 4.5,
     mechanic: 5,
     waymark: 6,
     boss: 7,
     arrow: 8,
+    image: 8.5,
     role: 9,
+    marker: 9.5,
+    dice: 9.6,
+    pen: 9.8,
     text: 10,
   };
-  const sortedObjects = [...objects].sort((a, b) => layerOrder[a.type] - layerOrder[b.type]);
+  const sortedObjects = [...objects]
+    .filter((o) => !o.hidden)
+    .sort((a, b) => layerOrder[a.type] - layerOrder[b.type]);
 
   const activePeers = peers.filter((p) => p.slideId === activeSlideId && p.cursor);
 
   return (
-    <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-950 p-3 select-none">
+    <div
+      className="relative flex h-full w-full items-center justify-center overflow-auto bg-[#0b0f17] p-6 select-none"
+      style={{
+        backgroundImage:
+          'radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px)',
+        backgroundSize: '20px 20px',
+      }}
+    >
       <svg
         ref={svgRef}
         viewBox={`0 0 ${CANVAS_SIZE} ${CANVAS_SIZE}`}
-        className="h-full max-h-[820px] w-full max-w-[820px] rounded-xl bg-slate-900/60 shadow-2xl ring-1 ring-slate-800"
-        onPointerDown={() => onSelect(null)}
+        style={{
+          transform: `scale(${zoom})`,
+          transformOrigin: 'center center',
+        }}
+        className={`h-full max-h-[780px] w-full max-w-[780px] rounded-2xl bg-[#0e1420]/90 shadow-[0_20px_60px_rgba(0,0,0,0.65)] ring-1 ring-slate-800/90 transition-transform duration-150 ${
+          activeTool === 'pen' || activeTool === 'line'
+            ? 'cursor-crosshair'
+            : activeTool === 'text'
+            ? 'cursor-text'
+            : ''
+        }`}
+        onPointerDown={handlePointerDownCanvas}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={() => {
@@ -856,6 +1664,51 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
               <rect x={arenaMin} y={arenaMin} width={arena.size} height={arena.size} rx={8} />
             )}
           </clipPath>
+
+          {/* FF14 subtle neon glow filter */}
+          <filter id="ff14-glow" x="-25%" y="-25%" width="150%" height="150%">
+            <feGaussianBlur stdDeviation="2.2" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+
+          {/* FF14 AoE outer-bright rim gradient */}
+          <radialGradient id="ff14-aoe-rim" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fb923c" stopOpacity="0.06" />
+            <stop offset="72%" stopColor="#f97316" stopOpacity="0.24" />
+            <stop offset="100%" stopColor="#fde047" stopOpacity="0.58" />
+          </radialGradient>
+
+          {/* Proximity purple glow */}
+          <radialGradient id="ff14-prox-radial" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.85" />
+            <stop offset="30%" stopColor="#d8b4fe" stopOpacity="0.52" />
+            <stop offset="75%" stopColor="#9333ea" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#7e22ce" stopOpacity="0.06" />
+          </radialGradient>
+
+          {/* Flare fiery glow */}
+          <radialGradient id="ff14-flare-radial" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fef08a" stopOpacity="0.65" />
+            <stop offset="45%" stopColor="#f97316" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="#dc2626" stopOpacity="0.08" />
+          </radialGradient>
+
+          {/* Safe zone green glow */}
+          <radialGradient id="ff14-safe-radial" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#4ade80" stopOpacity="0.34" />
+            <stop offset="75%" stopColor="#22c55e" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#16a34a" stopOpacity="0.06" />
+          </radialGradient>
+
+          {/* Boss target radial */}
+          <radialGradient id="ff14-boss-radial" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ef4444" stopOpacity="0.28" />
+            <stop offset="75%" stopColor="#ef4444" stopOpacity="0.14" />
+            <stop offset="100%" stopColor="#ef4444" stopOpacity="0.04" />
+          </radialGradient>
         </defs>
 
         {/* Arena Base */}
@@ -902,6 +1755,33 @@ export const RaidCanvas: React.FC<RaidCanvasProps> = ({
 
         {/* Objects */}
         {sortedObjects.map(renderObject)}
+
+        {/* Live Draft Drawing Previews (Pen / Line) */}
+        <g data-export-ignore="true" pointerEvents="none">
+          {draftPen && draftPen.length > 1 && (
+            <polyline
+              points={draftPen.map((p) => `${p.x},${p.y}`).join(' ')}
+              fill="none"
+              stroke={penColor}
+              strokeWidth={penWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.9}
+            />
+          )}
+          {draftLine && (
+            <line
+              x1={draftLine.x1}
+              y1={draftLine.y1}
+              x2={draftLine.x2}
+              y2={draftLine.y2}
+              stroke={lineToolStyle === 'tether' ? '#c084fc' : '#38bdf8'}
+              strokeWidth={lineToolStyle === 'tether' ? 5 : 4}
+              strokeLinecap="round"
+              strokeDasharray="6 4"
+            />
+          )}
+        </g>
 
         {/* Remote Peer Cursors */}
         <g data-export-ignore="true" pointerEvents="none">

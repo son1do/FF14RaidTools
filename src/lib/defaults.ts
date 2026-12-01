@@ -1,13 +1,20 @@
 import {
+  ArenaConfig,
   BoardObject,
   CANVAS_CENTER,
+  ContentCategory,
+  DiceNumber,
+  JobCode,
   MechanicKind,
+  RaidContentFolder,
   RaidProject,
   ROLE_COLORS,
   RoleType,
   Slide,
+  TargetMarkerKind,
   WaymarkType,
 } from '../types/raid';
+import { JOB_MAP } from './jobs';
 
 export function uid(prefix = 'id'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-4)}`;
@@ -163,23 +170,84 @@ export function createDefaultSlide(title = 'Phase 1: 開幕散開'): Slide {
   };
 }
 
+export function createDefaultArena(): ArenaConfig {
+  return {
+    shape: 'circle',
+    size: 640,
+    gridEnabled: true,
+    gridDivisions: 8,
+    showCardinals: true,
+    backgroundColor: '#1e293b',
+    backgroundOpacity: 0.75,
+  };
+}
+
+export function createContentFolder(
+  name = '新しいコンテンツ',
+  category: ContentCategory = '零式',
+  arena?: ArenaConfig
+): RaidContentFolder {
+  return {
+    id: uid('folder'),
+    name,
+    category,
+    arena: arena ? { ...arena } : createDefaultArena(),
+    slides: [createDefaultSlide('Phase 1: 開幕散開')],
+  };
+}
+
 export function createInitialProject(roomId: string): RaidProject {
   return {
     id: roomId,
-    name: '零式・絶 攻略ボード',
-    arena: {
-      shape: 'circle',
-      size: 640,
-      gridEnabled: true,
-      gridDivisions: 8,
-      showCardinals: true,
-      backgroundColor: '#1e293b',
-      backgroundOpacity: 0.75,
-    },
-    slides: [createDefaultSlide()],
+    name: 'FF14 攻略フォルダ集',
+    folders: [createContentFolder('零式 1層', '零式')],
     updatedAt: Date.now(),
     version: 1,
   };
+}
+
+/**
+ * Ensures any legacy RaidProject (with top-level arena & slides) is upgraded to folders[].
+ */
+export function normalizeProject(raw: Partial<RaidProject>, roomId: string): RaidProject {
+  if (raw && Array.isArray(raw.folders) && raw.folders.length > 0) {
+    const validFolders = raw.folders.map((f, idx) => ({
+      id: f.id || uid('folder'),
+      name: f.name || `コンテンツ ${idx + 1}`,
+      category: (f.category as ContentCategory) || '零式',
+      arena: f.arena || createDefaultArena(),
+      slides: Array.isArray(f.slides) && f.slides.length > 0 ? f.slides : [createDefaultSlide()],
+    }));
+    return {
+      id: roomId,
+      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : 'FF14 攻略フォルダ集',
+      folders: validFolders,
+      customAssets: raw.customAssets ?? [],
+      updatedAt: raw.updatedAt ?? Date.now(),
+      version: raw.version ?? 1,
+    };
+  }
+
+  // Legacy format: top-level slides & arena
+  if (raw && Array.isArray(raw.slides) && raw.slides.length > 0) {
+    const legacyFolder: RaidContentFolder = {
+      id: uid('folder'),
+      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : 'コンテンツ 1',
+      category: '零式',
+      arena: raw.arena || createDefaultArena(),
+      slides: raw.slides,
+    };
+    return {
+      id: roomId,
+      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : 'FF14 攻略フォルダ集',
+      folders: [legacyFolder],
+      customAssets: raw.customAssets ?? [],
+      updatedAt: raw.updatedAt ?? Date.now(),
+      version: (raw.version ?? 1) + 1,
+    };
+  }
+
+  return createInitialProject(roomId);
 }
 
 export function createRoleObject(roleType: RoleType, x = CANVAS_CENTER, y = CANVAS_CENTER): BoardObject {
@@ -193,6 +261,23 @@ export function createRoleObject(roleType: RoleType, x = CANVAS_CENTER, y = CANV
     opacity: 1,
     size: 24,
     color: ROLE_COLORS[roleType],
+  };
+}
+
+export function createJobObject(job: JobCode, x = CANVAS_CENTER, y = CANVAS_CENTER): BoardObject {
+  const def = JOB_MAP[job];
+  return {
+    id: uid('obj'),
+    type: 'role',
+    roleType: def.defaultRole,
+    job,
+    label: job,
+    x,
+    y,
+    rotation: 0,
+    opacity: 1,
+    size: 26,
+    color: def.color,
   };
 }
 
@@ -272,20 +357,52 @@ export function createAoeLine(x = CANVAS_CENTER, y = CANVAS_CENTER): BoardObject
     x,
     y,
     rotation: 0,
-    opacity: 0.5,
+    opacity: 0.72,
     width: 90,
     length: 340,
     color: '#f97316',
   };
 }
 
+export function createAoeCross(x = CANVAS_CENTER, y = CANVAS_CENTER): BoardObject {
+  return {
+    id: uid('obj'),
+    type: 'aoe_cross',
+    x,
+    y,
+    rotation: 0,
+    opacity: 0.72,
+    width: 84,
+    length: 580,
+    color: '#f97316',
+  };
+}
+
+export function createAoeSafe(x = CANVAS_CENTER, y = CANVAS_CENTER): BoardObject {
+  return {
+    id: uid('obj'),
+    type: 'aoe_safe',
+    x,
+    y,
+    rotation: 0,
+    opacity: 0.85,
+    radius: 72,
+    color: '#22c55e',
+    label: '安置',
+  };
+}
+
 export function createMechanicObject(mechanicKind: MechanicKind, x = CANVAS_CENTER, y = CANVAS_CENTER): BoardObject {
   const defaults: Record<MechanicKind, { radius: number; color: string }> = {
-    stack: { radius: 56, color: '#facc15' },
-    proximity: { radius: 84, color: '#c084fc' },
-    spread: { radius: 72, color: '#38bdf8' },
-    tower: { radius: 44, color: '#fb923c' },
-    knockback: { radius: 64, color: '#60a5fa' },
+    stack: { radius: 58, color: '#facc15' },
+    pair_stack: { radius: 46, color: '#fbbf24' },
+    proximity: { radius: 88, color: '#c084fc' },
+    spread: { radius: 74, color: '#38bdf8' },
+    tower: { radius: 46, color: '#fb923c' },
+    knockback: { radius: 66, color: '#60a5fa' },
+    gaze: { radius: 48, color: '#ef4444' },
+    flare: { radius: 74, color: '#f97316' },
+    tankbuster: { radius: 54, color: '#ef4444' },
   };
   return {
     id: uid('obj'),
@@ -294,25 +411,109 @@ export function createMechanicObject(mechanicKind: MechanicKind, x = CANVAS_CENT
     x,
     y,
     rotation: 0,
-    opacity: 0.85,
+    opacity: 0.92,
     radius: defaults[mechanicKind].radius,
     color: defaults[mechanicKind].color,
   };
 }
 
-export function createArrowObject(x = 340, y = 400, endX = 480, endY = 300): BoardObject {
+export function createArrowObject(
+  x = 340,
+  y = 400,
+  endX = 480,
+  endY = 300,
+  style: 'arrow' | 'tether' | 'line' = 'arrow'
+): BoardObject {
   return {
     id: uid('obj'),
     type: 'arrow',
+    style,
     x,
     y,
     endX,
     endY,
     rotation: 0,
     opacity: 0.95,
-    color: '#38bdf8',
-    strokeWidth: 4,
+    color: style === 'tether' ? '#c084fc' : '#38bdf8',
+    strokeWidth: style === 'tether' ? 5 : 4,
     dashed: false,
+  };
+}
+
+export function createPenObject(
+  points: { x: number; y: number }[],
+  color = '#facc15',
+  strokeWidth = 4
+): BoardObject {
+  const originX = points[0]?.x ?? CANVAS_CENTER;
+  const originY = points[0]?.y ?? CANVAS_CENTER;
+  const relPoints = points.map((p) => ({
+    x: Math.round((p.x - originX) * 10) / 10,
+    y: Math.round((p.y - originY) * 10) / 10,
+  }));
+  return {
+    id: uid('obj'),
+    type: 'pen',
+    x: Math.round(originX),
+    y: Math.round(originY),
+    points: relPoints,
+    rotation: 0,
+    opacity: 0.95,
+    color,
+    strokeWidth,
+  };
+}
+
+export function createTargetMarkerObject(
+  markerKind: TargetMarkerKind,
+  x = CANVAS_CENTER,
+  y = CANVAS_CENTER
+): BoardObject {
+  return {
+    id: uid('obj'),
+    type: 'marker',
+    markerKind,
+    x,
+    y,
+    rotation: 0,
+    opacity: 1,
+    size: 32,
+  };
+}
+
+export function createDiceObject(
+  value: DiceNumber,
+  x = CANVAS_CENTER,
+  y = CANVAS_CENTER
+): BoardObject {
+  return {
+    id: uid('obj'),
+    type: 'dice',
+    value,
+    x,
+    y,
+    rotation: 0,
+    opacity: 1,
+    size: 30,
+  };
+}
+
+export function createCustomImageObject(
+  src: string,
+  label = '',
+  x = CANVAS_CENTER,
+  y = CANVAS_CENTER
+): BoardObject {
+  return {
+    id: uid('obj'),
+    type: 'image',
+    src,
+    label,
+    x,
+    y,
+    rotation: 0,
+    opacity: 1,
+    size: 48,
   };
 }
 
