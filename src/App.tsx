@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Check,
   ChevronDown,
+  ClipboardCopy,
   Cloud,
   Download,
   FileJson,
@@ -44,6 +46,7 @@ import {
   UserProfile,
 } from './lib/sync';
 import {
+  copySvgToClipboard,
   exportFolderToJson,
   exportProjectToJson,
   exportSvgToPng,
@@ -80,6 +83,7 @@ export const App: React.FC = () => {
   const [zoom, setZoom] = useState<number>(1);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isFolderModalOpen, setIsFolderModalOpen] = useState<boolean>(false);
+  const [copiedImage, setCopiedImage] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
 
   // Sync states
@@ -598,6 +602,18 @@ export const App: React.FC = () => {
   }, [handleDeleteObject, handleDuplicateObject, handleRedo, handleUndo, selectedId]);
 
   // Export & Import
+  const handleCopyImage = async () => {
+    if (!svgRef.current) return;
+    try {
+      await copySvgToClipboard(svgRef.current, { scale: 2, transparent: false });
+      setCopiedImage(true);
+      window.setTimeout(() => setCopiedImage(false), 1800);
+      showToast('画像をコピーしました（Discord等に Ctrl+V で貼り付けできます）');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '画像コピーに失敗しました');
+    }
+  };
+
   const handleExportPng = async (transparent = false) => {
     if (!svgRef.current) return;
     try {
@@ -690,6 +706,23 @@ export const App: React.FC = () => {
 
         {/* Center Export & File Tools */}
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={handleCopyImage}
+            title="現在のページをクリップボードに画像コピー（Discord等に Ctrl+V で即貼り付け）"
+            className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+              copiedImage
+                ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
+                : 'border-indigo-500/40 bg-indigo-500/15 text-indigo-100 hover:bg-indigo-500/25'
+            }`}
+          >
+            {copiedImage ? (
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+            ) : (
+              <ClipboardCopy className="h-3.5 w-3.5 text-indigo-300" />
+            )}
+            <span className="hidden md:inline">{copiedImage ? 'コピー済' : '画像コピー'}</span>
+          </button>
           <button
             type="button"
             onClick={() => handleExportPng(false)}

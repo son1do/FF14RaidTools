@@ -24,11 +24,10 @@ async function inlineSvgImages(svgClone: SVGSVGElement): Promise<void> {
   );
 }
 
-export async function exportSvgToPng(
+async function renderSvgToPngBlob(
   svgElement: SVGSVGElement,
-  filename: string,
   options?: { scale?: number; transparent?: boolean }
-): Promise<void> {
+): Promise<Blob> {
   const scale = options?.scale ?? 2;
   const transparent = options?.transparent ?? false;
   const clone = svgElement.cloneNode(true) as SVGSVGElement;
@@ -69,7 +68,24 @@ export async function exportSvgToPng(
     ctx.scale(scale, scale);
     ctx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    const pngUrl = canvas.toDataURL('image/png');
+    const pngBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/png')
+    );
+    if (!pngBlob) throw new Error('PNGデータの生成に失敗しました');
+    return pngBlob;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function exportSvgToPng(
+  svgElement: SVGSVGElement,
+  filename: string,
+  options?: { scale?: number; transparent?: boolean }
+): Promise<void> {
+  const pngBlob = await renderSvgToPngBlob(svgElement, options);
+  const pngUrl = URL.createObjectURL(pngBlob);
+  try {
     const a = document.createElement('a');
     a.href = pngUrl;
     a.download = filename.endsWith('.png') ? filename : `${filename}.png`;
@@ -77,8 +93,19 @@ export async function exportSvgToPng(
     a.click();
     document.body.removeChild(a);
   } finally {
-    URL.revokeObjectURL(url);
+    URL.revokeObjectURL(pngUrl);
   }
+}
+
+export async function copySvgToClipboard(
+  svgElement: SVGSVGElement,
+  options?: { scale?: number; transparent?: boolean }
+): Promise<void> {
+  if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+    throw new Error('このブラウザは画像のクリップボードコピーに対応していません');
+  }
+  const pngBlob = await renderSvgToPngBlob(svgElement, options);
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
 }
 
 export function exportProjectToJson(project: RaidProject): void {
