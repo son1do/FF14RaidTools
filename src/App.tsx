@@ -1,23 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Check,
-  ChevronDown,
-  ClipboardCopy,
-  Cloud,
-  Download,
-  Eye,
-  FileJson,
-  FolderOpen,
-  Image as ImageIcon,
-  LayoutGrid,
-  Share2,
-  Swords,
-  Wifi,
-  WifiOff,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
-import {
   ArenaConfig,
   BoardObject,
   ConnectionStatus,
@@ -75,12 +57,10 @@ import { PalettePanel } from './components/PalettePanel';
 import { InspectorPanel } from './components/InspectorPanel';
 import { SlideDeck } from './components/SlideDeck';
 import { CloudSettingsModal } from './components/CloudSettingsModal';
+import { MenuBar } from './components/MenuBar';
 import { SheetExportModal } from './components/SheetExportModal';
 import { TopToolbar } from './components/TopToolbar';
-import {
-  CATEGORY_BADGE_STYLES,
-  ContentFolderModal,
-} from './components/ContentFolderModal';
+import { ContentFolderModal } from './components/ContentFolderModal';
 
 const MAX_HISTORY = 40;
 
@@ -121,6 +101,7 @@ export const App: React.FC = () => {
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const quickImageInputRef = useRef<HTMLInputElement | null>(null);
   const syncClientRef = useRef<RoomSyncClient | null>(null);
   const clipboardRef = useRef<{ sourceSlideId: string; objects: BoardObject[]; pasteCount: number } | null>(null);
   const projectRef = useRef<RaidProject>(project);
@@ -982,216 +963,70 @@ export const App: React.FC = () => {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b0f17] text-slate-100">
-      {/* Top Header (RaidCanvas sleek dark studio bar) */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-slate-800/90 bg-[#0d111a] px-3">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg bg-indigo-500/15 px-2.5 py-1 text-indigo-300 ring-1 ring-indigo-500/35">
-            <Swords className="h-4 w-4" />
-            <span className="hidden text-xs font-extrabold tracking-wide md:inline">
-              FF14 RAID CANVAS
-            </span>
-          </div>
+      {/* Hidden file inputs for MenuBar actions */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept="application/json,.json"
+        onChange={handleImportJson}
+        className="hidden"
+      />
+      <input
+        ref={quickImageInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) handleQuickUploadImage(file);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
 
-          {/* Content Folder Switcher Button */}
-          {isReadOnly ? (
-            <div className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-200">
-              <Eye className="h-3.5 w-3.5 text-sky-400" />
-              <span>閲覧専用モード</span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsFolderModalOpen(true)}
-              title="コンテンツフォルダの作成・切替・管理"
-              className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#111622] px-2.5 py-1 text-xs text-slate-100 transition hover:border-indigo-500/70 hover:bg-slate-800"
-            >
-              <FolderOpen className="h-3.5 w-3.5 text-indigo-400" />
-              <span
-                className={`rounded px-1.5 py-0.2 text-[10px] font-bold ${
-                  CATEGORY_BADGE_STYLES[activeFolder.category]
-                }`}
-              >
-                {activeFolder.category}
-              </span>
-              <span className="max-w-[140px] truncate font-semibold sm:max-w-[190px]">
-                {activeFolder.name}
-              </span>
-              <span className="hidden text-[10px] text-slate-400 sm:inline">
-                ({activeFolder.slides.length}P)
-              </span>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-            </button>
-          )}
-
-          {!isReadOnly && (
-            <input
-              type="text"
-              value={project.name}
-              onChange={(e) =>
-                commitProject((prev) => ({ ...prev, name: e.target.value }), false)
-              }
-              className="hidden w-40 rounded border border-transparent bg-transparent px-2 py-1 text-xs font-medium text-slate-400 hover:border-slate-800 focus:border-indigo-500 focus:bg-[#0b0f17] focus:text-slate-100 focus:outline-none xl:block"
-              placeholder="ワークスペース名"
-            />
-          )}
-        </div>
-
-        {/* Center Export & File Tools */}
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={handleCopyImage}
-            title="現在のページをクリップボードに画像コピー（Discord等に Ctrl+V で即貼り付け）"
-            className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-              copiedImage
-                ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
-                : 'border-indigo-500/40 bg-indigo-500/15 text-indigo-100 hover:bg-indigo-500/25'
-            }`}
-          >
-            {copiedImage ? (
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-            ) : (
-              <ClipboardCopy className="h-3.5 w-3.5 text-indigo-300" />
-            )}
-            <span className="hidden md:inline">{copiedImage ? 'コピー済' : '画像コピー'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExportPng(false)}
-            title="現在のページをPNG画像で保存"
-            className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#111622] px-2 py-1 text-xs text-slate-200 transition hover:border-sky-500/50 hover:bg-slate-800"
-          >
-            <Download className="h-3.5 w-3.5 text-sky-400" />
-            <span className="hidden lg:inline">PNG保存</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExportPng(true)}
-            title="背景透過PNGで保存（Discord・動画向け）"
-            className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#111622] px-2 py-1 text-xs text-slate-200 transition hover:border-indigo-500/50 hover:bg-slate-800"
-          >
-            <ImageIcon className="h-3.5 w-3.5 text-indigo-400" />
-            <span className="hidden lg:inline">透過PNG</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsSheetModalOpen(true)}
-            title="全フェーズを1枚の攻略シートPNGとして書き出し・コピー"
-            className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#111622] px-2 py-1 text-xs text-slate-200 transition hover:border-amber-500/50 hover:bg-slate-800"
-          >
-            <LayoutGrid className="h-3.5 w-3.5 text-amber-400" />
-            <span className="hidden lg:inline">まとめシート</span>
-          </button>
-
-          {!isReadOnly && (
-            <>
-              <div className="mx-1 h-4 w-px bg-slate-800" />
-
-              <button
-                type="button"
-                onClick={handleExportJson}
-                title="全コンテンツフォルダをJSONで保存"
-                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
-              >
-                <FileJson className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="hidden xl:inline">全JSON保存</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => importInputRef.current?.click()}
-                title="JSONファイルを読み込み"
-                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
-              >
-                <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
-                <span className="hidden xl:inline">読込</span>
-              </button>
-              <input
-                ref={importInputRef}
-                type="file"
-                accept="application/json,.json"
-                onChange={handleImportJson}
-                className="hidden"
-              />
-            </>
-          )}
-          {isReadOnly && (
-            <div className="ml-1 flex items-center gap-0.5 rounded-md border border-slate-800 bg-[#111622] px-1 py-0.5">
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(0.6, Math.round((z - 0.1) * 10) / 10))}
-                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-                title="縮小"
-              >
-                <ZoomOut className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom(1)}
-                className="min-w-[38px] text-center font-mono text-[11px] text-slate-300"
-              >
-                {Math.round(zoom * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(1.6, Math.round((z + 0.1) * 10) / 10))}
-                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-                title="拡大"
-              >
-                <ZoomIn className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Right: Peers & Cloud Share */}
-        <div className="flex items-center gap-2">
-          <div className="hidden items-center -space-x-1.5 sm:flex" title="参加中のメンバー">
-            <div
-              className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#0d111a] text-[10px] font-bold text-slate-950"
-              style={{ backgroundColor: user.color }}
-              title={`${user.name} (あなた)`}
-            >
-              {user.name.slice(0, 2)}
-            </div>
-            {peers.map((p) => (
-              <div
-                key={p.clientId}
-                className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#0d111a] text-[10px] font-bold text-slate-950"
-                style={{ backgroundColor: p.color }}
-                title={p.name}
-              >
-                {p.name.slice(0, 2)}
-              </div>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsSettingsOpen(true)}
-            title={
-              connError ||
-              (syncMode === 'supabase' ? 'Supabaseクラウド同期' : 'ローカル同期モード')
-            }
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-              connStatus === 'error'
-                ? 'bg-red-500/20 text-red-300 ring-1 ring-red-500/50'
-                : syncMode === 'supabase'
-                ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30'
-                : 'bg-indigo-500 text-white hover:bg-indigo-400'
-            }`}
-          >
-            {connStatus === 'error' ? (
-              <WifiOff className="h-3.5 w-3.5" />
-            ) : syncMode === 'supabase' ? (
-              <Cloud className="h-3.5 w-3.5" />
-            ) : (
-              <Share2 className="h-3.5 w-3.5" />
-            )}
-            <span>{syncMode === 'supabase' ? 'クラウド同期' : '共有 / クラウド'}</span>
-            {connStatus === 'connected' && <Wifi className="h-3 w-3 opacity-80" />}
-          </button>
-        </div>
-      </header>
+      {/* Top Pulldown Menu Bar (File, Edit, View, Tools, Arrange, Shortcuts, Help, Info) */}
+      <MenuBar
+        projectName={project.name}
+        isReadOnly={isReadOnly}
+        activeTool={activeTool}
+        selectedObjects={selectedObjects}
+        canUndo={historyPast.length > 0}
+        canRedo={historyFuture.length > 0}
+        snapToGrid={snapToGrid}
+        arena={activeFolder.arena}
+        zoom={zoom}
+        user={user}
+        peers={peers}
+        syncMode={syncMode}
+        connStatus={connStatus}
+        connError={connError}
+        onChangeProjectName={(name) =>
+          commitProject((prev) => ({ ...prev, name }), false)
+        }
+        onOpenFolderModal={() => setIsFolderModalOpen(true)}
+        onCopyImage={handleCopyImage}
+        onExportPng={handleExportPng}
+        onOpenSheetModal={() => setIsSheetModalOpen(true)}
+        onExportJson={handleExportJson}
+        onTriggerImportJson={() => importInputRef.current?.click()}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onCopyObjects={handleCopySelectedObjects}
+        onPasteObjects={handlePasteObjects}
+        onDuplicateSelected={handleDuplicateSelected}
+        onSelectAll={() =>
+          setSelectedIds((activeSlide?.objects ?? []).filter((o) => !o.hidden).map((o) => o.id))
+        }
+        onToggleLockSelected={handleToggleLockSelected}
+        onDeleteSelected={handleDeleteSelected}
+        onChangeZoom={setZoom}
+        onToggleSnap={() => setSnapToGrid((v) => !v)}
+        onUpdateArena={handleUpdateArena}
+        onSelectTool={setActiveTool}
+        onTriggerUploadImage={() => quickImageInputRef.current?.click()}
+        onAlignSelected={handleAlignSelected}
+        onTransformSlide={handleTransformSlide}
+        onOpenCloudSettings={() => setIsSettingsOpen(true)}
+      />
 
       {/* Top Drawing & Action Toolbar (hidden in read-only mode) */}
       {!isReadOnly && (
