@@ -9,6 +9,7 @@ import {
   ClipboardCopy,
   Code,
   Copy,
+  Download,
   Eye,
   FileText,
   Heading2,
@@ -21,6 +22,7 @@ import {
   Pencil,
   Plus,
   Redo2,
+  Share2,
   Shield,
   Sparkles,
   Strikethrough,
@@ -29,10 +31,11 @@ import {
   Undo2,
   Upload,
   Wand2,
+  X,
 } from 'lucide-react';
 import { GuideBlock, RaidContentFolder, Slide } from '../types/raid';
 import { uid } from '../lib/defaults';
-import { copySvgToClipboard } from '../lib/exportUtils';
+import { copySvgToClipboard, renderSvgToPngBlob } from '../lib/exportUtils';
 import { generateRaidMacro } from '../lib/presetsAndMacro';
 import { RaidCanvas } from './RaidCanvas';
 import { CATEGORY_BADGE_STYLES } from './ContentFolderModal';
@@ -93,15 +96,13 @@ function fileToOptimizedDataUrl(file: File): Promise<string> {
   });
 }
 
-async function copyImageSrcToClipboard(src: string): Promise<void> {
-  if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
-    throw new Error('お使いのブラウザは画像コピーに対応していません');
-  }
+async function imageSrcToPngBlob(src: string): Promise<Blob> {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   await new Promise<void>((resolve, reject) => {
     img.onload = () => resolve();
-    img.onerror = () => reject(new Error('画像の読み込みに失敗しました（外部URLの場合はCORS制限の可能性があります）'));
+    img.onerror = () =>
+      reject(new Error('画像の読み込みに失敗しました（外部URLの場合はCORS制限の可能性があります）'));
     img.src = src;
   });
   const canvas = document.createElement('canvas');
@@ -110,10 +111,129 @@ async function copyImageSrcToClipboard(src: string): Promise<void> {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas初期化に失敗しました');
   ctx.drawImage(img, 0, 0);
-  const blob = await new Promise<Blob>((resolve, reject) => {
+  return await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG変換に失敗しました'))), 'image/png');
   });
+}
+
+async function copyImageSrcToClipboard(src: string): Promise<void> {
+  if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+    throw new Error('お使いのブラウザは画像コピーに対応していません');
+  }
+  const blob = await imageSrcToPngBlob(src);
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+}
+
+function sanitizeFileName(raw: string): string {
+  return raw
+    .replace(/[\\/:*?"<>|\r\n]+/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 48);
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename.endsWith('.png') ? filename : `${filename}.png`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function formatInlineForDiscord(text: string): string {
+  return text.replace(/\[(red|yellow|blue|green):([^\]]+)\]/g, '**$2**');
+}
+
+interface GuideSection {
+  id: string;
+  title: string;
+  blocks: GuideBlock[];
+  imageCount: number;
+}
+
+function splitGuideIntoSections(blocks: GuideBlock[]): GuideSection[] {
+  const sections: GuideSection[] = [];
+  let current: GuideSection | null = null;
+
+  for (const b of blocks) {
+    if (b.type === 'heading') {
+      if (current) sections.push(current);
+      current = {
+        id: b.id,
+        title: b.text.trim() || '無題セクション',
+        blocks: [b],
+        imageCount: 0,
+      };
+    } else {
+      if (!current) {
+        current = {
+          id: 'intro',
+          title: '基本・冒頭',
+          blocks: [],
+          imageCount: 0,
+        };
+      }
+      current.blocks.push(b);
+      if (b.type === 'diagram' || (b.type === 'image' && Boolean(b.src))) {
+        current.imageCount += 1;
+      }
+    }
+  }
+  if (current) sections.push(current);
+  return sections;
+}
+
+function buildDiscordMarkdown(
+  folder: RaidContentFolder,
+  targetBlocks: GuideBlock[],
+  includeFolderTitle: boolean
+): string {
+  const lines: string[] = [];
+  if (includeFolderTitle) {
+    lines.push(`# [${folder.category}] ${folder.name} 攻略まとめ`, '');
+  }
+  let imgIdx = 0;
+  for (const b of targetBlocks) {
+    if (b.type === 'heading') {
+      lines.push(`## ${b.text}`, '');
+    } else if (b.type === 'text') {
+      if (b.text.trim()) {
+        lines.push(formatInlineForDiscord(b.text), '');
+      }
+    } else if (b.type === 'diagram') {
+      imgIdx += 1;
+      const num = String(imgIdx).padStart(2, '0');
+      const s = folder.slides.find((sl) => sl.id === b.slideId);
+      const label = s?.title || '攻略図';
+      lines.push(`🖼️ **図${num}：${label}**${b.caption ? ` — ${b.caption}` : ''}`, '');
+    } else if (b.type === 'image') {
+      if (!b.src) continue;
+      imgIdx += 1;
+      const num = String(imgIdx).padStart(2, '0');
+      const label = b.name || '外部図';
+      if (b.src.startsWith('http://') || b.src.startsWith('https://')) {
+        lines.push(`🖼️ **図${num}：${label}**${b.caption ? ` — ${b.caption}` : ''}`, b.src, '');
+      } else {
+        lines.push(`🖼️ **図${num}：${label}**${b.caption ? ` — ${b.caption}` : ''}`, '');
+      }
+    } else if (b.type === 'macro') {
+      lines.push(`### ${b.title || 'FF14マクロ'}`, '```', b.content, '```', '');
+    } else if (b.type === 'callout') {
+      const tag =
+        b.tone === 'warn' ? '⚠️ 注意' : b.tone === 'mitigation' ? '🛡️ 軽減' : '💡 ポイント';
+      const formattedBody = formatInlineForDiscord(b.text || '');
+      lines.push(
+        `> **${tag}：${b.title}**`,
+        ...(formattedBody ? formattedBody.split('\n').map((l) => `> ${l}`) : []),
+        ''
+      );
+    }
+  }
+  return lines.join('\n').trim();
 }
 
 const COLOR_STYLES: Record<string, string> = {
@@ -530,9 +650,16 @@ const EmbeddedDiagramView: React.FC<{
   readOnly: boolean;
   onEditSlide: (slideId: string) => void;
   onNotify: (msg: string) => void;
-}> = ({ folder, slide, readOnly, onEditSlide, onNotify }) => {
+  onRegisterSvg?: (el: SVGSVGElement | null) => void;
+}> = ({ folder, slide, readOnly, onEditSlide, onNotify, onRegisterSvg }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!onRegisterSvg) return;
+    onRegisterSvg(svgRef.current);
+    return () => onRegisterSvg(null);
+  }, [onRegisterSvg, slide?.id]);
 
   if (!slide) {
     return (
@@ -628,13 +755,21 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
 }) => {
   const blocks = folder.guideBlocks ?? [];
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [copiedMd, setCopiedMd] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [isDiscordModalOpen, setIsDiscordModalOpen] = useState(false);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const [previewSectionId, setPreviewSectionId] = useState<string>('all');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const replaceTargetIdRef = useRef<string | null>(null);
+  const diagramSvgMapRef = useRef<Map<string, SVGSVGElement>>(new Map());
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
+
+  const sections = splitGuideIntoSections(blocks);
+  const totalImageCount = blocks.filter(
+    (b) => b.type === 'diagram' || (b.type === 'image' && Boolean(b.src))
+  ).length;
 
   const addBlock = useCallback(
     (block: GuideBlock) => {
@@ -757,34 +892,101 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
     onNotify(`全${folder.slides.length}フェーズから攻略まとめを自動生成しました`);
   };
 
-  const handleCopyMarkdown = async () => {
-    const lines: string[] = [`# [${folder.category}] ${folder.name} 攻略まとめ`, ''];
-    blocks.forEach((b) => {
-      if (b.type === 'heading') {
-        lines.push(`## ${b.text}`, '');
-      } else if (b.type === 'text') {
-        lines.push(b.text, '');
-      } else if (b.type === 'diagram') {
-        const s = folder.slides.find((sl) => sl.id === b.slideId);
-        lines.push(`> [攻略図: ${s?.title ?? '未選択'}]${b.caption ? ` ${b.caption}` : ''}`, '');
-      } else if (b.type === 'image') {
-        if (b.src.startsWith('http://') || b.src.startsWith('https://')) {
-          lines.push(`![${b.caption || b.name || '外部図'}](${b.src})`, '');
-        } else {
-          lines.push(`> [外部画像: ${b.name || '画像'}]${b.caption ? ` ${b.caption}` : ''}`, '');
+  const downloadImagesForBlocks = useCallback(
+    async (targetBlocks: GuideBlock[], sectionPrefix?: string): Promise<{ saved: number; failed: number }> => {
+      let saved = 0;
+      let failed = 0;
+      let index = 0;
+      const safePrefix = sectionPrefix ? `${sanitizeFileName(sectionPrefix)}_` : '';
+
+      for (const b of targetBlocks) {
+        if (b.type === 'diagram') {
+          index += 1;
+          const num = String(index).padStart(2, '0');
+          const svgEl = diagramSvgMapRef.current.get(b.id);
+          const slide = folder.slides.find((s) => s.id === b.slideId);
+          const baseName = sanitizeFileName(slide?.title || 'diagram') || 'diagram';
+          if (!svgEl) {
+            failed += 1;
+            continue;
+          }
+          try {
+            const blob = await renderSvgToPngBlob(svgEl, { scale: 2, transparent: false });
+            triggerBlobDownload(blob, `${num}_${safePrefix}${baseName}.png`);
+            saved += 1;
+            await new Promise((r) => window.setTimeout(r, 180));
+          } catch {
+            failed += 1;
+          }
+        } else if (b.type === 'image' && b.src) {
+          index += 1;
+          const num = String(index).padStart(2, '0');
+          const baseName = sanitizeFileName(b.name.replace(/\.[^.]+$/, '') || 'image') || 'image';
+          try {
+            const blob = await imageSrcToPngBlob(b.src);
+            triggerBlobDownload(blob, `${num}_${safePrefix}${baseName}.png`);
+            saved += 1;
+            await new Promise((r) => window.setTimeout(r, 180));
+          } catch {
+            failed += 1;
+          }
         }
-      } else if (b.type === 'macro') {
-        lines.push(`### ${b.title || 'マクロ'}`, '```', b.content, '```', '');
-      } else if (b.type === 'callout') {
-        const tag = b.tone === 'warn' ? '⚠ 注意' : b.tone === 'mitigation' ? '🛡 軽減' : '💡 ポイント';
-        lines.push(`> **${tag}: ${b.title}**`, `> ${b.text.replace(/\n/g, '\n> ')}`, '');
       }
-    });
-    await navigator.clipboard.writeText(lines.join('\n'));
-    setCopiedMd(true);
-    window.setTimeout(() => setCopiedMd(false), 1800);
-    onNotify('攻略まとめをMarkdown形式でコピーしました');
-  };
+      return { saved, failed };
+    },
+    [folder.slides]
+  );
+
+  const handleDiscordExport = useCallback(
+    async (
+      key: string,
+      targetBlocks: GuideBlock[],
+      label: string,
+      mode: 'text' | 'images' | 'both',
+      includeFolderTitle: boolean
+    ) => {
+      setExportingKey(key);
+      try {
+        if (mode === 'text' || mode === 'both') {
+          const text = buildDiscordMarkdown(folder, targetBlocks, includeFolderTitle);
+          await navigator.clipboard.writeText(text);
+        }
+        let imgResult = { saved: 0, failed: 0 };
+        if (mode === 'images' || mode === 'both') {
+          imgResult = await downloadImagesForBlocks(
+            targetBlocks,
+            includeFolderTitle ? folder.name : label
+          );
+        }
+        if (mode === 'text') {
+          onNotify(`「${label}」をDiscord用テキストでコピーしました`);
+        } else if (mode === 'images') {
+          if (imgResult.saved === 0 && imgResult.failed === 0) {
+            onNotify(`「${label}」にダウンロード対象の図表・画像がありません`);
+          } else {
+            onNotify(
+              `「${label}」の画像${imgResult.saved}枚をPNG保存しました${
+                imgResult.failed > 0 ? `（${imgResult.failed}枚失敗）` : '（Discordへドラッグ＆ドロップできます）'
+              }`
+            );
+          }
+        } else {
+          if (imgResult.saved > 0) {
+            onNotify(
+              `「${label}」のDiscord用本文コピー＋画像${imgResult.saved}枚をPNG保存しました（貼り付け＆ドロップで投稿できます）`
+            );
+          } else {
+            onNotify(`「${label}」をDiscord用テキストでコピーしました`);
+          }
+        }
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'Discord用書き出しに失敗しました');
+      } finally {
+        setExportingKey(null);
+      }
+    },
+    [downloadImagesForBlocks, folder, onNotify]
+  );
 
   return (
     <div
@@ -997,12 +1199,15 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleCopyMarkdown}
+                onClick={() => {
+                  setPreviewSectionId('all');
+                  setIsDiscordModalOpen(true);
+                }}
                 disabled={blocks.length === 0}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-40"
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-40"
               >
-                {copiedMd ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{copiedMd ? 'Markdownコピー済' : 'Markdownで全文コピー'}</span>
+                <Share2 className="h-3.5 w-3.5 text-indigo-300" />
+                <span>Discord用に書き出し</span>
               </button>
             </div>
           </div>
@@ -1045,14 +1250,17 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
                   ))}
                 </select>
               )}
-              {readOnly && blocks.length > 0 && (
+              {blocks.length > 0 && (
                 <button
                   type="button"
-                  onClick={handleCopyMarkdown}
-                  className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+                  onClick={() => {
+                    setPreviewSectionId('all');
+                    setIsDiscordModalOpen(true);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
                 >
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Markdownコピー</span>
+                  <Share2 className="h-3.5 w-3.5 text-indigo-300" />
+                  <span>Discord用書き出し</span>
                 </button>
               )}
             </div>
@@ -1123,20 +1331,63 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
                   )}
 
                   {/* HEADING BLOCK */}
-                  {block.type === 'heading' &&
-                    (readOnly ? (
-                      <h2 className="border-b border-slate-800 pb-2 text-lg font-extrabold text-indigo-200">
-                        {block.text}
-                      </h2>
-                    ) : (
-                      <input
-                        type="text"
-                        value={block.text}
-                        onChange={(e) => updateBlock(block.id, { text: e.target.value })}
-                        placeholder="見出しを入力（例: ■ フェーズ1：開幕散開）"
-                        className="w-full border-b border-slate-800 bg-transparent pb-1.5 pr-20 text-base font-extrabold text-indigo-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
-                      />
-                    ))}
+                  {block.type === 'heading' && (() => {
+                    const sec = sections.find((s) => s.id === block.id);
+                    const isBusy = exportingKey === `sec-${block.id}`;
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                        {readOnly ? (
+                          <h2 className="text-lg font-extrabold text-indigo-200">
+                            {block.text}
+                          </h2>
+                        ) : (
+                          <input
+                            type="text"
+                            value={block.text}
+                            onChange={(e) => updateBlock(block.id, { text: e.target.value })}
+                            placeholder="見出しを入力（例: ■ フェーズ1：開幕散開）"
+                            className="min-w-0 flex-1 bg-transparent text-base font-extrabold text-indigo-200 placeholder-slate-600 focus:outline-none"
+                          />
+                        )}
+                        {sec && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleDiscordExport(
+                                `sec-${block.id}`,
+                                sec.blocks,
+                                sec.title,
+                                sec.imageCount > 0 ? 'both' : 'text',
+                                false
+                              )
+                            }
+                            title={
+                              sec.imageCount > 0
+                                ? `このフェーズのDiscord用テキストをコピーし、図${sec.imageCount}枚をPNG一括保存`
+                                : 'このフェーズのDiscord用テキストをコピー'
+                            }
+                            className={`flex shrink-0 items-center gap-1 rounded-md border border-indigo-500/35 bg-indigo-500/10 px-2 py-1 text-[11px] font-semibold text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50 ${
+                              readOnly ? '' : 'mr-20'
+                            }`}
+                          >
+                            {sec.imageCount > 0 ? (
+                              <Download className="h-3 w-3 text-indigo-300" />
+                            ) : (
+                              <Copy className="h-3 w-3 text-indigo-300" />
+                            )}
+                            <span>
+                              {isBusy
+                                ? '書き出し中...'
+                                : sec.imageCount > 0
+                                  ? `Discord用 (コピー+図${sec.imageCount}枚)`
+                                  : 'Discord用コピー'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* TEXT BLOCK */}
                   {block.type === 'text' &&
@@ -1182,6 +1433,10 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
                           readOnly={readOnly}
                           onEditSlide={onJumpToSlideEditor}
                           onNotify={onNotify}
+                          onRegisterSvg={(el) => {
+                            if (el) diagramSvgMapRef.current.set(block.id, el);
+                            else diagramSvgMapRef.current.delete(block.id);
+                          }}
                         />
                         {readOnly ? (
                           block.caption && (
@@ -1524,6 +1779,257 @@ export const BossGuidePage: React.FC<BossGuidePageProps> = ({
           )}
         </div>
       </main>
+
+      {/* Discord Export Modal (Full Guide & Per-Phase) */}
+      {isDiscordModalOpen && (() => {
+        const allText = buildDiscordMarkdown(folder, blocks, true);
+        const selectedSec =
+          previewSectionId === 'all'
+            ? null
+            : sections.find((s) => s.id === previewSectionId) ?? null;
+        const previewText = selectedSec
+          ? buildDiscordMarkdown(folder, selectedSec.blocks, false)
+          : allText;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+            onClick={() => setIsDiscordModalOpen(false)}
+          >
+            <div
+              className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#111622] shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+                <div className="flex items-center gap-2">
+                  <Share2 className="h-4 w-4 text-indigo-400" />
+                  <h2 className="text-sm font-bold text-slate-100">
+                    Discord用書き出し（全体 ／ フェーズ別）
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsDiscordModalOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
+                <p className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs leading-relaxed text-indigo-200">
+                  「コピー＋画像保存」を押すと、Discord向けMarkdownをクリップボードにコピーしつつ、含まれる攻略図・外部画像を
+                  <code className="mx-1 rounded bg-slate-900 px-1 py-0.5 font-mono text-[11px]">
+                    01_〜.png
+                  </code>
+                  の連番で一括ダウンロードします。そのまま Discord に <kbd className="rounded bg-slate-900 px-1 py-0.5 font-mono text-[10px]">Ctrl+V</kbd> ＋画像をドラッグ＆ドロップして投稿できます。
+                </p>
+
+                {/* Whole Guide Row */}
+                <div
+                  onClick={() => setPreviewSectionId('all')}
+                  className={`cursor-pointer rounded-xl border p-3.5 transition ${
+                    previewSectionId === 'all'
+                      ? 'border-indigo-500 bg-indigo-500/10'
+                      : 'border-slate-800 bg-[#0b0f17] hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-bold text-indigo-300">
+                          全体
+                        </span>
+                        <span className="text-xs font-bold text-slate-100">
+                          {folder.name} 攻略まとめ（全文）
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center gap-2 text-[11px]">
+                        <span
+                          className={
+                            allText.length > 2000
+                              ? 'font-semibold text-amber-300'
+                              : 'text-slate-400'
+                          }
+                        >
+                          {allText.length} / 2000文字
+                          {allText.length > 2000 ? '（フェーズ別投稿をおすすめ）' : ''}
+                        </span>
+                        <span className="text-slate-600">•</span>
+                        <span className="text-sky-300">図・画像 {totalImageCount}枚</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        disabled={exportingKey !== null}
+                        onClick={() =>
+                          void handleDiscordExport('all-text', blocks, `${folder.name} 全体`, 'text', true)
+                        }
+                        className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                      >
+                        <Copy className="h-3 w-3" />
+                        本文コピー
+                      </button>
+                      {totalImageCount > 0 && (
+                        <button
+                          type="button"
+                          disabled={exportingKey !== null}
+                          onClick={() =>
+                            void handleDiscordExport('all-img', blocks, `${folder.name} 全体`, 'images', true)
+                          }
+                          className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px] font-medium text-sky-200 hover:bg-slate-700 disabled:opacity-40"
+                        >
+                          <Download className="h-3 w-3" />
+                          画像PNG保存
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={exportingKey !== null}
+                        onClick={() =>
+                          void handleDiscordExport(
+                            'all-both',
+                            blocks,
+                            `${folder.name} 全体`,
+                            totalImageCount > 0 ? 'both' : 'text',
+                            true
+                          )
+                        }
+                        className="flex items-center gap-1 rounded-lg bg-indigo-500 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-400 disabled:opacity-40"
+                      >
+                        <Share2 className="h-3 w-3" />
+                        {exportingKey === 'all-both'
+                          ? '書き出し中...'
+                          : totalImageCount > 0
+                            ? 'コピー＋画像保存'
+                            : '本文コピー'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Per-Phase / Section List */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                      フェーズ（見出し）ごとに書き出す（{sections.length}件）
+                    </h3>
+                    <span className="text-[10px] text-slate-500">
+                      クリックすると下にプレビュー表示
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {sections.map((sec, sIdx) => {
+                      const secText = buildDiscordMarkdown(folder, sec.blocks, false);
+                      const isSelected = previewSectionId === sec.id;
+                      const overLimit = secText.length > 2000;
+                      return (
+                        <div
+                          key={sec.id}
+                          onClick={() => setPreviewSectionId(sec.id)}
+                          className={`cursor-pointer rounded-xl border px-3.5 py-2.5 transition ${
+                            isSelected
+                              ? 'border-indigo-500 bg-indigo-500/10'
+                              : 'border-slate-800 bg-[#0b0f17] hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                                  #{sIdx + 1}
+                                </span>
+                                <span className="truncate text-xs font-bold text-slate-100">
+                                  {sec.title}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 flex items-center gap-2 text-[11px]">
+                                <span className={overLimit ? 'font-semibold text-amber-300' : 'text-slate-400'}>
+                                  {secText.length} / 2000文字
+                                </span>
+                                <span className="text-slate-600">•</span>
+                                <span className="text-sky-300">図・画像 {sec.imageCount}枚</span>
+                              </div>
+                            </div>
+
+                            <div
+                              className="flex flex-wrap items-center gap-1.5"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                disabled={exportingKey !== null}
+                                onClick={() =>
+                                  void handleDiscordExport(`m-text-${sec.id}`, sec.blocks, sec.title, 'text', false)
+                                }
+                                className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                              >
+                                <Copy className="h-3 w-3" />
+                                本文
+                              </button>
+                              {sec.imageCount > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={exportingKey !== null}
+                                  onClick={() =>
+                                    void handleDiscordExport(`m-img-${sec.id}`, sec.blocks, sec.title, 'images', false)
+                                  }
+                                  className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-sky-200 hover:bg-slate-700 disabled:opacity-40"
+                                >
+                                  <Download className="h-3 w-3" />
+                                  画像({sec.imageCount})
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={exportingKey !== null}
+                                onClick={() =>
+                                  void handleDiscordExport(
+                                    `m-both-${sec.id}`,
+                                    sec.blocks,
+                                    sec.title,
+                                    sec.imageCount > 0 ? 'both' : 'text',
+                                    false
+                                  )
+                                }
+                                className="flex items-center gap-1 rounded-md bg-indigo-500/85 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-400 disabled:opacity-40"
+                              >
+                                <Share2 className="h-3 w-3" />
+                                {exportingKey === `m-both-${sec.id}`
+                                  ? '中...'
+                                  : sec.imageCount > 0
+                                    ? 'コピー＋画像'
+                                    : 'コピー'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Live Discord Markdown Preview */}
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>
+                      Discord投稿用テキストプレビュー（
+                      {selectedSec ? selectedSec.title : '全体'}）
+                    </span>
+                    <span className="font-mono">{previewText.length}文字</span>
+                  </div>
+                  <pre className="max-h-44 overflow-auto rounded-xl border border-slate-800 bg-[#080b11] p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-slate-300">
+                    {previewText || '（内容がありません）'}
+                  </pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
